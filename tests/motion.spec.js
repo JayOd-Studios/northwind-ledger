@@ -9,31 +9,26 @@ function collectErrors(page) {
   return errors;
 }
 
-test("scroll motion draws the chart and respects reduced motion", async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name !== "desktop", "desktop motion check");
+test("beam marks open exceptions by default and is removed for reduced motion", async ({ page }) => {
   const errors = collectErrors(page);
 
   await page.goto("./");
-  await expect(page.locator("#reconTitle")).toBeVisible();
-
-  await page.locator(".summary").scrollIntoViewIfNeeded();
-  await expect(page.locator("#balanceValue")).toHaveText("$284,102", { timeout: 5_000 });
-
-  await page.evaluate(() => {
-    const chart = document.getElementById("chart");
-    window.scrollTo(0, chart.getBoundingClientRect().top + window.scrollY - 100);
-  });
-  await page.waitForTimeout(900);
-
-  expect(await page.locator("#chartLine").getAttribute("stroke-dasharray")).toBe("1 0");
-  const scrub = await page
-    .locator(".summary-scrub span")
-    .evaluate((node) => getComputedStyle(node).transform);
-  expect(scrub).not.toBe("none");
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Three payments");
+  await expect(page.locator(".ledger-beam-frame")).toBeVisible();
 
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.reload();
-  await expect(page.locator("#balanceValue")).toHaveText("$284,102");
-  expect(await page.locator("#chartLine").getAttribute("stroke-dasharray")).toBeNull();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Three payments");
+  await expect(page.locator(".ledger-beam-frame")).toBeHidden();
+  await expect(page.locator(".ledger-ring")).toHaveAttribute("aria-label", "1,204 of 1,207 payments matched, 99.8%");
+
+  await page
+    .locator("#exceptions .exception-card")
+    .filter({ hasText: "Ridgeway Studio" })
+    .getByRole("button", { name: "Accept difference", exact: true })
+    .click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Two payments need a second pair of eyes.");
+  await expect(page.locator("#exceptions .exception-card")).toHaveCount(2);
+  await expect(page.locator(".ledger-toast-viewport")).toContainText("Exception cleared");
   expect(errors).toEqual([]);
 });

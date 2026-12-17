@@ -1,662 +1,870 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { MotionConfig, useReducedMotion } from "motion/react";
-
-import { DATA } from "./data.js";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { MotionConfig } from "motion/react";
+import { Toast } from "@animate-ui/react/primitives/base-ui/toast";
+import { Provider as TooltipProvider } from "@animate-ui/react/primitives/radix-ui/tooltip";
 import {
-  INITIAL_REVIEW_COUNT,
-  INITIAL_STATUSES,
+  Root as RadioGroupRoot,
+  Item as RadioGroupItem,
+  Indicator as RadioGroupIndicator
+} from "@animate-ui/react/primitives/radix-ui/radio-group";
+import { Copy, RotateCcw } from "lucide-react";
+
+import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
+import { Button } from "@/components/ui/button";
+import AppSidebar, { MobileBottomNav } from "@/components/app-sidebar";
+import SiteHeader from "@/components/site-header";
+import LedgerHero from "@/components/ledger/LedgerHero";
+import SectionCards from "@/components/section-cards";
+import ChartAreaInteractive from "@/components/chart-area-interactive";
+import ExceptionsPanel from "@/components/ledger/ExceptionsPanel";
+import DataTable from "@/components/data-table";
+import ActivityPanel from "@/components/ledger/ActivityPanel";
+import ExportPanel from "@/components/ledger/ExportPanel";
+import SettingsPanel from "@/components/ledger/SettingsPanel";
+import LedgerDialog from "@/components/ledger/LedgerDialog";
+import PaymentDrawer from "@/components/ledger/PaymentDrawer";
+import CommandPalette from "@/components/ledger/CommandPalette";
+import { ToastHost } from "@/components/ledger/ToastHost";
+import { DATA } from "./data.js";
+import { moneyFor, signedMoney, statusLabel } from "./lib/format.js";
+import {
   SEED_ACTIVITY,
-  STORAGE_KEY,
-  THEME_KEY,
-  comparePayments,
-  haystack,
+  buildCsv,
+  clearSaved,
+  csvFilename,
+  deriveState,
   loadSaved,
+  nextTimestamp,
   saveState
 } from "./lib/ledger.js";
-import { moneyFor, shortDate } from "./lib/format.js";
-import Sidebar from "./components/Sidebar.jsx";
-import Topbar from "./components/Topbar.jsx";
-import ReconHero from "./components/ReconHero.jsx";
-import Summary from "./components/Summary.jsx";
-import ChartPanel from "./components/ChartPanel.jsx";
-import ReviewPanel from "./components/ReviewPanel.jsx";
-import LedgerPanel from "./components/LedgerPanel.jsx";
-import ActivityPanel from "./components/ActivityPanel.jsx";
-import MatchDialog from "./components/MatchDialog.jsx";
-import Toast from "./components/Toast.jsx";
+
+let localUid = 0;
+function uid(prefix = "entry") {
+  localUid += 1;
+  if (typeof crypto !== "undefined" && crypto.randomUUID) return `${prefix}-${crypto.randomUUID()}`;
+  return `${prefix}-${Date.now()}-${localUid}`;
+}
+
+function remainingSentence(remaining) {
+  if (remaining === 0) return "All payments are matched. Export is ready.";
+  return `${remaining} ${remaining === 1 ? "exception" : "exceptions"} remaining.`;
+}
 
 export default function NorthwindApp() {
-  const [statuses, setStatuses] = useState(INITIAL_STATUSES);
-  const [activity, setActivity] = useState([SEED_ACTIVITY]);
-  const [sortKey, setSortKey] = useState("date");
-  const [sortDir, setSortDir] = useState("desc");
-  const [filter, setFilter] = useState("all");
-  const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState(() => new Set());
-  const [dialogId, setDialogId] = useState(null);
-  const [toast, setToast] = useState({
-    visible: false,
-    show: false,
-    message: "",
-    actionLabel: "",
-    action: null
-  });
-  const [theme, setTheme] = useState("dark");
-  const [navOpen, setNavOpen] = useState(false);
-  const [isMobile, setIsMobile] = useState(false);
-  const [inLocalGallery, setInLocalGallery] = useState(false);
+  return (
+    <Toast.Provider timeout={10000} limit={3} swipeDirection={["down", "right"]}>
+      <MotionConfig reducedMotion="user">
+        <TooltipProvider delayDuration={180}>
+          <LedgerWorkspace />
+        </TooltipProvider>
+      </MotionConfig>
+      <ToastHost />
+    </Toast.Provider>
+  );
+}
+
+function LedgerWorkspace() {
+  const toast = Toast.useToastManager();
+
+  const [overrides, setOverrides] = useState({});
+  const [activity, setActivity] = useState(SEED_ACTIVITY);
+  const [totalsReviewed, setTotalsReviewed] = useState(false);
+  const [exported, setExported] = useState(false);
   const [hydrated, setHydrated] = useState(false);
 
-  const reduceMotion = Boolean(useReducedMotion());
-  const queryRef = useRef(null);
-  const sidebarRef = useRef(null);
-  const dialogRef = useRef(null);
-  const keepBtnRef = useRef(null);
-  const selectAllRef = useRef(null);
-  const toastTimer = useRef(null);
-  const toastHideTimer = useRef(null);
-  const restoreFocusRef = useRef(false);
+  const [active, setActive] = useState("ledger");
+  const [drawerPaymentId, setDrawerPaymentId] = useState(null);
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [swipeEpoch, setSwipeEpoch] = useState(0);
 
-  const allPayments = useMemo(
-    () =>
-      DATA.payments.map((payment) => ({
-        ...payment,
-        status: statuses[payment.id] || payment.status
-      })),
-    [statuses]
-  );
+  const [manualTarget, setManualTarget] = useState(null);
+  const [manualRef, setManualRef] = useState("");
+  const [duplicateTarget, setDuplicateTarget] = useState(null);
+  const [keepBothTarget, setKeepBothTarget] = useState(null);
+  const [keepBothReason, setKeepBothReason] = useState("");
+  const [keepBothError, setKeepBothError] = useState("");
+  const [resetOpen, setResetOpen] = useState(false);
 
-  const reviewPayments = useMemo(
-    () => allPayments.filter((payment) => payment.status === "review"),
-    [allPayments]
-  );
+  const overridesRef = useRef(overrides);
+  const activityRef = useRef(activity);
+  const keepBothFieldRef = useRef(null);
 
-  const clearedCount = DATA.meta.cleared + INITIAL_REVIEW_COUNT - reviewPayments.length;
+  const state = useMemo(() => deriveState(overrides), [overrides]);
 
-  const visiblePayments = useMemo(() => {
-    const term = query.trim().toLowerCase();
-    return allPayments
-      .filter((payment) => {
-        if (filter !== "all" && payment.status !== filter) return false;
-        if (!term) return true;
-        return haystack(payment).includes(term);
-      })
-      .sort(comparePayments(sortKey, sortDir));
-  }, [allPayments, filter, query, sortKey, sortDir]);
+  const commitOverrides = useCallback((next) => {
+    overridesRef.current = next;
+    setOverrides(next);
+  }, []);
 
-  const nextPayment = reviewPayments[0] || null;
-  const percent = DATA.meta.totalPayments
-    ? (clearedCount / DATA.meta.totalPayments) * 100
-    : 0;
-  const dialogPayment =
-    allPayments.find((payment) => payment.id === dialogId) ||
-    reviewPayments[0] ||
-    allPayments[0];
+  const commitActivity = useCallback((next) => {
+    activityRef.current = next;
+    setActivity(next);
+  }, []);
 
-  /* ---------- Mount, persistence and viewport ---------- */
-
+  /* Load decisions persisted in this browser after first paint, so server
+   * markup and JavaScript-off views always show the true sample values. */
   useEffect(() => {
-    const storedTheme = document.documentElement.getAttribute("data-theme");
-    setTheme(storedTheme === "light" ? "light" : "dark");
-    const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", storedTheme === "light" ? "#f4efe4" : "#0c121c");
-
-    setInLocalGallery(
-      !window.location.hostname.endsWith(".github.io") &&
-        window.location.pathname.includes("/northwind-ledger/")
-    );
-
     const saved = loadSaved();
-    if (saved.statuses && typeof saved.statuses === "object") {
-      setStatuses((previous) => {
-        const next = { ...previous };
-        Object.keys(INITIAL_STATUSES).forEach((id) => {
-          const value = saved.statuses[id];
-          if (value === "matched" || value === "review") next[id] = value;
-        });
-        return next;
-      });
-    }
-    if (Array.isArray(saved.activity)) {
-      const savedActivity = saved.activity
-        .filter(
-          (entry) =>
-            entry && typeof entry.at === "string" && typeof entry.text === "string"
-        )
-        .slice(0, 8);
-      if (savedActivity.length) setActivity(savedActivity);
+    if (saved) {
+      overridesRef.current = saved.overrides;
+      activityRef.current = saved.activity;
+      setOverrides(saved.overrides);
+      setActivity(saved.activity);
+      setTotalsReviewed(saved.totalsReviewed);
+      setExported(saved.exported);
     }
     setHydrated(true);
   }, []);
 
   useEffect(() => {
     if (!hydrated) return;
-    saveState(statuses, activity);
-  }, [statuses, activity, hydrated]);
+    saveState({ overrides, activity, totalsReviewed, exported });
+  }, [hydrated, overrides, activity, totalsReviewed, exported]);
 
+  /* Active section for the sidebar and phone bottom navigation. */
   useEffect(() => {
-    document.body.classList.toggle("nav-open", navOpen);
-    return () => document.body.classList.remove("nav-open");
-  }, [navOpen]);
-
-  useEffect(() => {
-    const mobileQuery = window.matchMedia("(max-width: 960px)");
-    const update = () => {
-      setIsMobile(mobileQuery.matches);
-      if (!mobileQuery.matches) {
-        restoreFocusRef.current = false;
-        setNavOpen(false);
-      }
-    };
-    update();
-    mobileQuery.addEventListener?.("change", update);
-    return () => mobileQuery.removeEventListener?.("change", update);
+    if (typeof IntersectionObserver === "undefined") return undefined;
+    const ids = ["ledger", "exceptions", "payments", "activity", "export", "settings"];
+    const sections = ids.map((id) => document.getElementById(id)).filter(Boolean);
+    if (!sections.length) return undefined;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort((a, b) => b.intersectionRatio - a.intersectionRatio);
+        if (visible[0]?.target?.id) setActive(visible[0].target.id);
+      },
+      { rootMargin: "-38% 0px -52% 0px", threshold: [0, 0.15, 0.5, 1] }
+    );
+    sections.forEach((section) => observer.observe(section));
+    return () => observer.disconnect();
   }, []);
 
-  useEffect(() => {
-    if (navOpen) {
-      sidebarRef.current?.querySelector("nav a")?.focus();
-    } else if (restoreFocusRef.current) {
-      restoreFocusRef.current = false;
-      document.getElementById("menuBtn")?.focus();
+  const navigate = useCallback((id) => {
+    setActive(id);
+    const target = document.getElementById(id);
+    if (!target) return;
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    target.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+    try {
+      window.history.replaceState(null, "", `#${id}`);
+    } catch {
+      /* ignore */
     }
-  }, [navOpen]);
+  }, []);
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (dialogId) {
-      if (!dialog.open) {
-        dialog.returnValue = "";
-        dialog.showModal();
-        keepBtnRef.current?.focus();
-      }
-    } else if (dialog.open) {
-      dialog.close("cancel");
-    }
-  }, [dialogId]);
+  const openPayment = useCallback((id) => {
+    setDrawerPaymentId(id);
+  }, []);
 
-  useEffect(() => {
-    const onKeyDown = (event) => {
-      const active = document.activeElement;
-      const tag = active ? active.tagName : "";
-      const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(tag);
-
-      if (event.key === "Escape" && navOpen) {
-        closeNav(true);
-        return;
-      }
-
-      if (event.key === "Escape" && active === queryRef.current && query) {
-        setQuery("");
-        return;
-      }
-
-      if (
-        event.key === "/" &&
-        !typing &&
-        !event.metaKey &&
-        !event.ctrlKey &&
-        !event.altKey &&
-        !dialogRef.current?.open
-      ) {
-        event.preventDefault();
-        queryRef.current?.focus();
-        queryRef.current?.select();
-      }
-    };
-
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [navOpen, query]);
-
-  useEffect(
-    () => () => {
-      window.clearTimeout(toastTimer.current);
-      window.clearTimeout(toastHideTimer.current);
+  const showUndoToast = useCallback(
+    (title, description, entryId, timeout = 10000) => {
+      toast.add({
+        title,
+        description,
+        timeout,
+        actionProps: {
+          children: "Undo",
+          onClick: () => undoActivity(entryId)
+        }
+      });
     },
-    []
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [toast]
   );
 
-  /* ---------- Navigation and theme ---------- */
-
-  function closeNav(restoreFocus = true) {
-    restoreFocusRef.current = restoreFocus;
-    setNavOpen(false);
-  }
-
-  function handleToggleNav() {
-    if (navOpen) closeNav(true);
-    else setNavOpen(true);
-  }
-
-  function handleNavClick() {
-    if (navOpen) closeNav(false);
-  }
-
-  function handleThemeToggle() {
-    const next = theme === "light" ? "dark" : "light";
-    setTheme(next);
-    document.documentElement.setAttribute("data-theme", next);
-    const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", next === "light" ? "#f4efe4" : "#0c121c");
-    try {
-      window.localStorage.setItem(THEME_KEY, next);
-    } catch {
-      /* The theme still changes for this visit. */
-    }
-  }
-
-  /* ---------- Toast and activity ---------- */
-
-  function hideToast() {
-    setToast((current) => ({ ...current, show: false }));
-    window.clearTimeout(toastHideTimer.current);
-    toastHideTimer.current = window.setTimeout(() => {
-      setToast((current) => ({
-        ...current,
-        visible: false,
-        action: null,
-        actionLabel: ""
-      }));
-    }, 220);
-  }
-
-  function showToast(message, actionLabel = "", action = null) {
-    window.clearTimeout(toastTimer.current);
-    window.clearTimeout(toastHideTimer.current);
-    setToast({ visible: true, show: false, message, actionLabel, action });
-    window.requestAnimationFrame(() => {
-      setToast((current) => ({ ...current, show: true }));
-    });
-    toastTimer.current = window.setTimeout(hideToast, actionLabel ? 7000 : 3800);
-  }
-
-  function handleToastAction() {
-    const action = toast.action;
-    hideToast();
-    if (action) action();
-  }
-
-  function addActivity(text) {
-    const entry = { at: new Date().toISOString(), text };
-    setActivity((previous) => [entry, ...previous].slice(0, 8));
-    return entry;
-  }
-
-  function undoChanges(previous, entries, message) {
-    setStatuses((current) => ({ ...current, ...previous }));
-    setActivity((current) => current.filter((entry) => !entries.includes(entry)));
-    showToast(message);
-  }
-
-  /* ---------- Status changes ---------- */
-
-  function restoreFocus(id) {
-    const statusButton = document.querySelector(`.status[data-id="${id}"]`);
-    if (statusButton) {
-      statusButton.focus();
-      return;
-    }
-    const nextReview = document.querySelector(".review-open");
-    if (nextReview) {
-      nextReview.focus();
-      return;
-    }
-    const reviewAll = document.getElementById("reviewAll");
-    if (reviewAll && !reviewAll.disabled) {
-      reviewAll.focus();
-      return;
-    }
-    document.getElementById("exportCsv")?.focus();
-  }
-
-  function setStatus(id, next, options = {}) {
-    const payment = DATA.payments.find((item) => item.id === id);
+  function resolveDecision(paymentId, decision, options = {}) {
+    const currentState = deriveState(overridesRef.current);
+    const payment = currentState.byId[paymentId];
     if (!payment) return;
-    const previous = statuses[id] || payment.status;
-    if (previous === next) return;
-
-    setStatuses((current) => ({ ...current, [id]: next }));
-    const message =
-      payment.account +
-      (next === "matched" ? " marked as matched." : " sent back for review.");
-    const entry = addActivity(message);
-    if (options.focusAfter) {
-      window.setTimeout(() => restoreFocus(id), 0);
-    }
-    showToast(message, "Undo", () => {
-      undoChanges({ [id]: previous }, [entry], "Change undone.");
-    });
-  }
-
-  function toggleStatus(id) {
-    const payment = allPayments.find((item) => item.id === id);
-    if (!payment) return;
-    setStatus(id, payment.status === "review" ? "matched" : "review", {
-      focusAfter: true
-    });
-  }
-
-  /* ---------- Dialog ---------- */
-
-  function handleOpenDialog(id) {
-    setDialogId(id);
-  }
-
-  function handleDialogClose() {
-    const dialog = dialogRef.current;
-    const result = dialog?.returnValue;
-    const id = dialogId;
-    setDialogId(null);
-    if (dialog) dialog.returnValue = "";
-    if (result === "match" && id) {
-      setStatus(id, "matched", { focusAfter: true });
+    const prev = overridesRef.current[paymentId] ?? null;
+    const at = nextTimestamp(activityRef.current);
+    const nextOverride = {
+      ...(prev || {}),
+      status: decision.status,
+      decision: decision.decision,
+      decisionNote: decision.decisionNote || "",
+      referenceSelected: decision.referenceSelected || "",
+      decidedAt: at,
+      statusChangedAt: at
+    };
+    const nextOverrides = { ...overridesRef.current, [paymentId]: nextOverride };
+    const nextState = deriveState(nextOverrides);
+    const remaining = nextState.exceptions;
+    const entryId = uid("decision");
+    const entry = {
+      id: entryId,
+      at,
+      kind: "decision",
+      paymentId,
+      invoice: payment.reference,
+      text: `${payment.account} · ${decision.decision}`,
+      detail: `${payment.reference} · ${moneyFor(payment.amount)} · ${remainingSentence(remaining)}`,
+      shortText: `${payment.account} · ${decision.decision}`,
+      undo: { overrides: { [paymentId]: prev } }
+    };
+    commitOverrides(nextOverrides);
+    commitActivity([entry, ...activityRef.current]);
+    setExported(false);
+    setTotalsReviewed(false);
+    if (!options.silentToast) {
+      showUndoToast(
+        options.toastTitle || "Exception cleared",
+        `${payment.account} · ${decision.decision}. ${remainingSentence(remaining)}`,
+        entryId
+      );
     }
   }
 
-  function handleDialogBackdrop(event) {
-    if (event.target === dialogRef.current) {
-      dialogRef.current.close("cancel");
-    }
-  }
-
-  /* ---------- Selection and export ---------- */
-
-  function csvCell(value) {
-    return `"${String(value).replace(/"/g, '""')}"`;
-  }
-
-  function exportCsv(rows, filename) {
-    if (!rows.length) {
-      showToast("Nothing to export in this view.");
+  function setStatuses(ids, status) {
+    const currentOverrides = overridesRef.current;
+    const currentState = deriveState(currentOverrides);
+    const changed = ids.filter((id) => currentState.byId[id] && currentState.byId[id].status !== status);
+    if (!changed.length) {
+      toast.add({
+        title: "No status changes",
+        description: `${ids.length === 1 ? "That payment already has" : "Those payments already have"} status ${statusLabel(status)}.`,
+        timeout: 4000
+      });
       return;
     }
-    const header = ["Account", "Reference", "Date", "Amount (USD)", "Status", "Note"];
-    const records = rows.map((payment) => [
-      payment.account,
-      payment.reference,
-      payment.date,
-      (payment.amount / 100).toFixed(2),
-      payment.status === "review" ? "Needs review" : "Matched",
-      payment.note || payment.reason || ""
-    ]);
-    const csv =
-      "\ufeff" +
-      [header, ...records]
-        .map((row) => row.map(csvCell).join(","))
-        .join("\r\n");
+    const at = nextTimestamp(activityRef.current);
+    const nextOverrides = { ...currentOverrides };
+    const prevSnapshots = {};
+    const refs = [];
+    let single = null;
+    let singlePrevStatus = null;
+    for (const id of changed) {
+      const payment = currentState.byId[id];
+      const prev = currentOverrides[id] ?? null;
+      prevSnapshots[id] = prev;
+      refs.push(payment.reference);
+      if (changed.length === 1) {
+        single = payment;
+        singlePrevStatus = payment.status;
+      }
+      let decision = "";
+      let decisionNote = "";
+      if (status === "review") {
+        decision = "";
+        decisionNote = "";
+      } else if (status === "duplicate") {
+        decision = "Marked duplicate";
+        decisionNote = "Marked duplicate; counts as cleared for this close.";
+      } else {
+        decision = payment.status === "review" ? "Marked matched" : "Status set to Matched";
+        decisionNote =
+          payment.status === "duplicate"
+            ? "Changed from Duplicate to Matched in the payments table."
+            : "Marked matched from the payments table.";
+      }
+      nextOverrides[id] = {
+        ...(prev || {}),
+        status,
+        decision,
+        decisionNote,
+        referenceSelected: status === "review" ? "" : prev?.referenceSelected || "",
+        decidedAt: status === "review" ? "" : at,
+        statusChangedAt: at
+      };
+    }
+    const nextState = deriveState(nextOverrides);
+    const remaining = nextState.exceptions;
+    const entryId = uid("status");
+    const singleText = single
+      ? `${single.account} · status changed to ${statusLabel(status)}`
+      : `${changed.length} payments · status changed to ${statusLabel(status)}`;
+    const entry = {
+      id: entryId,
+      at,
+      kind: changed.length === 1 ? "status" : "bulk",
+      paymentId: single ? single.id : undefined,
+      invoice: refs.join(", "),
+      text: singleText,
+      detail: single
+        ? `${single.reference} · ${moneyFor(single.amount)} · from ${statusLabel(singlePrevStatus)} to ${statusLabel(status)}. ${remainingSentence(remaining)}`
+        : `${refs.join(", ")} · from current statuses to ${statusLabel(status)}. ${remainingSentence(remaining)}`,
+      shortText: singleText,
+      undo: { overrides: prevSnapshots }
+    };
+    commitOverrides(nextOverrides);
+    commitActivity([entry, ...activityRef.current]);
+    setExported(false);
+    setTotalsReviewed(false);
+    showUndoToast(
+      changed.length === 1 ? "Status updated" : "Bulk status updated",
+      `${
+        single
+          ? `${single.account} → ${statusLabel(status)}`
+          : `${changed.length} payments → ${statusLabel(status)}`
+      }. ${remainingSentence(remaining)}`,
+      entryId
+    );
+  }
 
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+  function undoActivity(entryId) {
+    const currentActivity = activityRef.current;
+    const entry = currentActivity.find((item) => item.id === entryId);
+    if (!entry?.undo) return;
+    const nextOverrides = { ...overridesRef.current };
+    Object.entries(entry.undo.overrides).forEach(([id, snapshot]) => {
+      if (snapshot == null) delete nextOverrides[id];
+      else nextOverrides[id] = snapshot;
+    });
+    const at = nextTimestamp(currentActivity);
+    const undoEntry = {
+      id: uid("undo"),
+      at,
+      kind: "undo",
+      text: `Undid: ${entry.shortText || entry.text}`,
+      detail: "Restored the previous status and decision for this payment."
+    };
+    const nextActivity = [undoEntry, ...currentActivity.filter((item) => item.id !== entryId)];
+    commitOverrides(nextOverrides);
+    commitActivity(nextActivity);
+    setExported(false);
+    setTotalsReviewed(false);
+    toast.add({
+      title: "Change undone",
+      description: `${entry.shortText || entry.text} restored.`,
+      timeout: 4000
+    });
+  }
+
+  function handleExceptionAction(payment, action) {
+    const id = action.id;
+    if (id === "accept-difference") {
+      resolveDecision(payment.id, {
+        status: "matched",
+        decision: "Accepted $12.00 difference",
+        decisionNote: "Payment $3,410.00 accepted against invoice total $3,398.00; the $12.00 overpayment is accepted."
+      });
+      return;
+    }
+    if (id === "request-invoice") {
+      resolveDecision(payment.id, {
+        status: "matched",
+        decision: "Requested corrected invoice",
+        decisionNote: "Asked Ridgeway Studio for a corrected invoice for the $12.00 difference; recorded as cleared for this close."
+      });
+      return;
+    }
+    if (id === "request-reference") {
+      resolveDecision(payment.id, {
+        status: "matched",
+        decision: "Requested missing reference",
+        decisionNote: "Asked Bell & Sons for the missing invoice reference; recorded as cleared for this close."
+      });
+      return;
+    }
+    if (id === "escalate") {
+      resolveDecision(payment.id, {
+        status: "matched",
+        decision: "Escalated to finance lead",
+        decisionNote: "Escalated for follow-up; recorded as cleared for this close."
+      });
+      return;
+    }
+    if (id === "manual-match") {
+      setManualTarget(payment.id);
+      setManualRef("");
+      return;
+    }
+    if (id === "mark-duplicate") {
+      setDuplicateTarget(payment.id);
+      return;
+    }
+    if (id === "keep-both") {
+      setKeepBothTarget(payment.id);
+      setKeepBothReason("");
+      setKeepBothError("");
+      return;
+    }
+    if (id === "mark-matched" || id === "mark-matched-generic") {
+      resolveDecision(payment.id, {
+        status: "matched",
+        decision: "Marked matched",
+        decisionNote: "Marked matched from Needs review."
+      });
+    }
+  }
+
+  function clearExceptionFromCommand(payment) {
+    const fresh = deriveState(overridesRef.current).byId[payment.id];
+    if (!fresh || fresh.status !== "review") return;
+    const primary = fresh.actions?.find((action) => action.primary) || fresh.actions?.[0] || { id: "mark-matched" };
+    handleExceptionAction(fresh, primary);
+  }
+
+  function confirmManualMatch() {
+    if (!manualTarget || !manualRef) return;
+    const payment = deriveState(overridesRef.current).byId[manualTarget];
+    if (!payment) {
+      setManualTarget(null);
+      return;
+    }
+    const option = payment.referenceOptions?.find((item) => item.value === manualRef);
+    const reference = manualRef;
+    setManualTarget(null);
+    setManualRef("");
+    setSwipeEpoch((value) => value + 1);
+    resolveDecision(manualTarget, {
+      status: "matched",
+      decision: `Matched manually to ${reference}`,
+      decisionNote: `Reference ${reference} selected from ${payment.referenceOptions?.length || 1} open Bell & Sons invoices${option ? ` (${option.label})` : ""}.`,
+      referenceSelected: reference
+    });
+  }
+
+  function confirmDuplicate() {
+    if (!duplicateTarget) return;
+    const target = duplicateTarget;
+    const freshState = deriveState(overridesRef.current);
+    const payment = freshState.byId[target];
+    setDuplicateTarget(null);
+    setSwipeEpoch((value) => value + 1);
+    if (!payment) return;
+    const related = payment.duplicateOf ? freshState.byId[payment.duplicateOf] : null;
+    resolveDecision(target, {
+      status: "duplicate",
+      decision: "Marked duplicate",
+      decisionNote: related
+        ? `Duplicate of ${related.reference} · ${related.account} · ${moneyFor(related.amount)}. Counted as cleared for this close.`
+        : "Marked duplicate; counted as cleared for this close."
+    });
+  }
+
+  function confirmKeepBoth() {
+    if (!keepBothTarget) return;
+    const reason = keepBothReason.trim();
+    if (!reason) {
+      setKeepBothError("Enter a reason to keep both payments.");
+      keepBothFieldRef.current?.focus();
+      return;
+    }
+    const target = keepBothTarget;
+    setKeepBothTarget(null);
+    setKeepBothReason("");
+    setKeepBothError("");
+    setSwipeEpoch((value) => value + 1);
+    resolveDecision(target, {
+      status: "matched",
+      decision: "Kept both payments",
+      decisionNote: reason
+    });
+  }
+
+  function handleTotalsReviewed(next) {
+    setTotalsReviewed(Boolean(next));
+    if (!next) setExported(false);
+  }
+
+  function exportCsv() {
+    const currentState = deriveState(overridesRef.current);
+    if (currentState.exceptions > 0) {
+      toast.add({
+        title: "Export locked",
+        description: `${currentState.exceptions} ${
+          currentState.exceptions === 1 ? "exception remains" : "exceptions remain"
+        }. Clear ${currentState.exceptions === 1 ? "it" : "them"} before exporting.`,
+        timeout: 5000
+      });
+      navigate("export");
+      return;
+    }
+    const csv = buildCsv(currentState.payments);
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = filename || "northwind-ledger-2026-11-03.csv";
-    document.body.append(link);
+    link.download = csvFilename();
+    link.style.display = "none";
+    document.body.appendChild(link);
     link.click();
     link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1200);
 
-    addActivity(
-      `Exported ${rows.length} ${rows.length === 1 ? "payment" : "payments"} to CSV.`
-    );
-    showToast(
-      `Exported ${rows.length} ${rows.length === 1 ? "payment" : "payments"} to CSV.`
-    );
-  }
-
-  function handleExportCsv() {
-    exportCsv(visiblePayments, "northwind-ledger-2026-11-03.csv");
-  }
-
-  function handleExportClear() {
-    exportCsv(
-      [...allPayments].sort(comparePayments(sortKey, sortDir)),
-      "northwind-ledger-2026-11-03.csv"
-    );
-  }
-
-  function handleExportSelected() {
-    const rows = allPayments
-      .filter((payment) => selected.has(payment.id))
-      .sort(comparePayments(sortKey, sortDir));
-    exportCsv(rows, "northwind-ledger-selected.csv");
-  }
-
-  function handleMarkSelected() {
-    const chosen = allPayments.filter(
-      (payment) => selected.has(payment.id) && payment.status === "review"
-    );
-    if (!chosen.length) {
-      showToast("Select a payment that needs review first.");
-      return;
-    }
-
-    const previous = {};
-    const updates = {};
-    chosen.forEach((payment) => {
-      previous[payment.id] = payment.status;
-      updates[payment.id] = "matched";
-    });
-    setStatuses((current) => ({ ...current, ...updates }));
-    const message = `${chosen.length} ${
-      chosen.length === 1 ? "payment marked" : "payments marked"
-    } as matched.`;
-    const entry = addActivity(message);
-    setSelected(new Set());
-    showToast(message, "Undo", () => {
-      undoChanges(previous, [entry], "Bulk change undone.");
+    setExported(true);
+    const at = nextTimestamp(activityRef.current);
+    const entry = {
+      id: uid("export"),
+      at,
+      kind: "export",
+      text: "Ledger CSV exported for Friday close",
+      detail: `${currentState.payments.length} sample rows · ${moneyFor(currentState.balance)} balance · ${
+        currentState.exceptions
+      } exceptions · matches the current table state.`
+    };
+    commitActivity([entry, ...activityRef.current]);
+    toast.add({
+      title: "Ledger CSV exported",
+      description: `${currentState.payments.length} sample rows · ${moneyFor(currentState.balance)} balance · matches the current table state.`,
+      timeout: 6000
     });
   }
 
-  function handleToggleSelect(id) {
-    setSelected((previous) => {
-      const next = new Set(previous);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
+  function resetSampleData() {
+    clearSaved();
+    const seed = SEED_ACTIVITY.map((entry) => ({ ...entry }));
+    commitOverrides({});
+    commitActivity(seed);
+    setTotalsReviewed(false);
+    setExported(false);
+    setDrawerPaymentId(null);
+    setResetOpen(false);
+    setManualTarget(null);
+    setDuplicateTarget(null);
+    setKeepBothTarget(null);
+    setKeepBothError("");
+    setSwipeEpoch((value) => value + 1);
+    toast.add({
+      title: "Sample data restored",
+      description: "Three exceptions reopened; decisions, status changes and activity cleared from this browser.",
+      timeout: 6000
     });
   }
 
-  function handleSelectAll(checked) {
-    setSelected((previous) => {
-      const next = new Set(previous);
-      visiblePayments.forEach((payment) => {
-        if (checked) next.add(payment.id);
-        else next.delete(payment.id);
-      });
-      return next;
-    });
-  }
-
-  function handleClearSelection() {
-    setSelected(new Set());
-  }
-
-  /* ---------- Filters, sorting and jumps ---------- */
-
-  function handleQueryChange(value) {
-    setQuery(value);
-  }
-
-  function handleFilterChange(value) {
-    setFilter(value);
-  }
-
-  function handleSort(key) {
-    if (sortKey === key) {
-      setSortDir((current) => (current === "asc" ? "desc" : "asc"));
-    } else {
-      setSortKey(key);
-      setSortDir(key === "date" || key === "amount" ? "desc" : "asc");
-    }
-  }
-
-  function handleClearSearch() {
-    setQuery("");
-    setFilter("all");
-    queryRef.current?.focus();
-  }
-
-  function handleReviewAll() {
-    if (!reviewPayments.length) return;
-    setFilter("review");
-    document.getElementById("review")?.scrollIntoView({
-      behavior: reduceMotion ? "auto" : "smooth",
-      block: "start"
-    });
-    window.setTimeout(
-      () => document.querySelector("#review .review-open")?.focus(),
-      reduceMotion ? 0 : 350
-    );
-  }
-
-  function handleQueueFilter() {
-    setFilter("review");
-    document.getElementById("ledger")?.scrollIntoView({
-      behavior: reduceMotion ? "auto" : "smooth",
-      block: "start"
-    });
-    window.setTimeout(
-      () => document.querySelector('.chip[data-filter="review"]')?.focus(),
-      reduceMotion ? 0 : 350
-    );
-  }
-
-  function handleReviewNext() {
-    if (nextPayment) setDialogId(nextPayment.id);
-  }
-
-  function handleReset() {
-    setStatuses(INITIAL_STATUSES);
-    setActivity([SEED_ACTIVITY]);
-    setFilter("all");
-    setQuery("");
-    setSortKey("date");
-    setSortDir("desc");
-    setSelected(new Set());
-    try {
-      window.localStorage.removeItem(STORAGE_KEY);
-    } catch {
-      /* Nothing to clear. */
-    }
-    showToast("Sample data reset.");
-  }
-
-  function handleNotify() {
-    showToast("Sample workspace — notifications are not part of this demo.");
-  }
+  const closeStep = state.exceptions > 0 ? 1 : !totalsReviewed ? 2 : !exported ? 3 : 5;
+  const selectedPayment = drawerPaymentId ? state.byId[drawerPaymentId] : null;
+  const manualPayment = manualTarget ? state.byId[manualTarget] : null;
+  const duplicatePayment = duplicateTarget ? state.byId[duplicateTarget] : null;
+  const duplicateRelated = duplicatePayment?.duplicateOf ? state.byId[duplicatePayment.duplicateOf] : null;
+  const keepBothPayment = keepBothTarget ? state.byId[keepBothTarget] : null;
+  const keepBothRelated = keepBothPayment?.duplicateOf ? state.byId[keepBothPayment.duplicateOf] : null;
 
   return (
-    <MotionConfig reducedMotion="user">
-      <a className="skip" href="#main">Skip to content</a>
+    <div className="ledger-app">
+      <a className="skip-link" href="#ledger">
+        Skip to ledger
+      </a>
 
-      <div className="app">
-        <Sidebar
-          navOpen={navOpen}
-          isMobile={isMobile}
-          sidebarRef={sidebarRef}
-          reviewCount={reviewPayments.length}
-          onReset={handleReset}
-          onNavClick={handleNavClick}
-        />
-
-        <div
-          className="scrim"
-          id="scrim"
-          hidden={!navOpen}
-          onClick={() => closeNav(true)}
-        ></div>
-
-        <div className="shell" id="shell" inert={navOpen}>
-          <Topbar
-            navOpen={navOpen}
-            onToggleNav={handleToggleNav}
-            query={query}
-            onQueryChange={handleQueryChange}
-            queryRef={queryRef}
-            theme={theme}
-            onToggleTheme={handleThemeToggle}
-            onNotify={handleNotify}
-          />
-
-          <main id="main">
-            {inLocalGallery && (
-              <a className="back-gallery" href="../index.html">
-                <span aria-hidden="true">←</span> All samples
-              </a>
-            )}
-
-            <ReconHero
-              exceptions={reviewPayments.length}
-              cleared={clearedCount}
-              total={DATA.meta.totalPayments}
-              percent={percent}
-              nextPayment={nextPayment}
-              onReviewAll={handleReviewAll}
-              onExportCsv={handleExportCsv}
-              onReviewNext={handleReviewNext}
-              onExportClear={handleExportClear}
-            />
-
-            <Summary
-              balance={DATA.meta.balance}
-              deltaPercent={DATA.meta.deltaPercent}
-              unmatched={reviewPayments.length}
-              cleared={clearedCount}
-              runwayDays={DATA.meta.runwayDays}
-            />
-
-            <div className="split">
-              <ChartPanel />
-              <ReviewPanel
-                reviewPayments={reviewPayments}
-                onOpenDialog={handleOpenDialog}
-                onQueueFilter={handleQueueFilter}
-              />
+      <SidebarProvider
+        defaultOpen
+        style={{ "--sidebar-width": "15rem", "--sidebar-width-icon": "3.25rem" }}
+      >
+        <AppSidebar active={active} onNavigate={navigate} exceptionsCount={state.exceptions} />
+        <SidebarInset className="ledger-inset">
+          <SiteHeader onOpenCommand={() => setCommandOpen(true)} />
+          <div className="ledger-content">
+            <div id="ledger" className="ledger-section-group">
+              <LedgerHero state={state} />
+              <SectionCards state={state} />
+              <ChartAreaInteractive />
             </div>
 
-            <LedgerPanel
-              allPayments={allPayments}
-              visiblePayments={visiblePayments}
-              filter={filter}
-              query={query}
-              sortKey={sortKey}
-              sortDir={sortDir}
-              selected={selected}
-              onFilterChange={handleFilterChange}
-              onSort={handleSort}
-              onToggleSelect={handleToggleSelect}
-              onSelectAll={handleSelectAll}
-              onClearSelection={handleClearSelection}
-              onMarkSelected={handleMarkSelected}
-              onExportSelected={handleExportSelected}
-              onClearSearch={handleClearSearch}
-              onToggleStatus={toggleStatus}
-              selectAllRef={selectAllRef}
+            <ExceptionsPanel
+              state={state}
+              onExceptionAction={handleExceptionAction}
+              onOpenPayment={openPayment}
+              onExport={exportCsv}
+              swipeEpoch={swipeEpoch}
             />
 
-            <ActivityPanel activity={activity} />
+            <DataTable state={state} onOpenPayment={openPayment} onSetStatuses={setStatuses} />
 
-            <p className="sample">
-              Sample project — Northwind Ledger is a fictional company.{" "}
-              <span>A portfolio template by JayOd Studios.</span>
-            </p>
-          </main>
-        </div>
-      </div>
+            <ActivityPanel activity={activity} onUndo={undoActivity} onResetRequest={() => setResetOpen(true)} />
 
-      <MatchDialog
-        dialogRef={dialogRef}
-        keepBtnRef={keepBtnRef}
-        payment={dialogPayment}
-        onClose={handleDialogClose}
-        onBackdropClick={handleDialogBackdrop}
+            <ExportPanel
+              state={state}
+              closeStep={closeStep}
+              totalsReviewed={totalsReviewed}
+              exported={exported}
+              onToggleTotals={handleTotalsReviewed}
+              onExport={exportCsv}
+              onNavigate={navigate}
+            />
+
+            <SettingsPanel state={state} onResetRequest={() => setResetOpen(true)} />
+
+            <footer className="ledger-footer">
+              <p>
+                <strong>Northwind Ledger is a fictional company.</strong> Sample close · Friday 6 November 2026 ·
+                Sample data as of 3 Nov 2026 09:41 · Decisions stay in this browser.
+              </p>
+              <p className="mono">
+                Light ledger only · no server, no tracking · portfolio sample built by JayOd Studios.
+              </p>
+            </footer>
+          </div>
+        </SidebarInset>
+      </SidebarProvider>
+
+      <MobileBottomNav active={active} onNavigate={navigate} exceptionsCount={state.exceptions} />
+
+      <PaymentDrawer
+        payment={selectedPayment}
+        state={state}
+        onClose={() => setDrawerPaymentId(null)}
+        onOpenPayment={openPayment}
       />
 
-      <Toast toast={toast} onAction={handleToastAction} />
-    </MotionConfig>
+      <CommandPalette
+        open={commandOpen}
+        onOpenChange={setCommandOpen}
+        state={state}
+        onOpenPayment={openPayment}
+        onClearException={clearExceptionFromCommand}
+        onExport={exportCsv}
+        onNavigate={navigate}
+        onResetRequest={() => setResetOpen(true)}
+      />
+
+      <LedgerDialog
+        open={Boolean(manualPayment)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setManualTarget(null);
+            setManualRef("");
+            setSwipeEpoch((value) => value + 1);
+          }
+        }}
+        title={manualPayment ? `Match manually · ${manualPayment.reference}` : "Match manually"}
+        description={
+          manualPayment
+            ? `${manualPayment.account} · ${moneyFor(manualPayment.amount)}. The remittance advice has no invoice number; pick the reference to match.`
+            : ""
+        }
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              className="ledger-btn"
+              onClick={() => {
+                setManualTarget(null);
+                setManualRef("");
+                setSwipeEpoch((value) => value + 1);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              className="ledger-btn ledger-btn--primary"
+              onClick={confirmManualMatch}
+              disabled={!manualRef}
+            >
+              Match payment
+            </Button>
+          </>
+        }
+      >
+        {manualPayment ? (
+          <>
+            <p className="dialog-copy">{manualPayment.remittance}</p>
+            <p className="dialog-copy dialog-copy--muted">
+              {manualPayment.note} Choose the Bell &amp; Sons invoice this payment settles.
+            </p>
+            <RadioGroupRoot
+              value={manualRef}
+              onValueChange={setManualRef}
+              className="radio-group"
+              aria-label="Reference picker"
+            >
+              {(manualPayment.referenceOptions || []).map((option) => (
+                <label className="radio-row" key={option.value} data-checked={manualRef === option.value}>
+                  <RadioGroupItem value={option.value} className="ui-radio">
+                    <RadioGroupIndicator className="ui-radio-indicator" />
+                  </RadioGroupItem>
+                  <span className="radio-copy">
+                    <strong>{option.value}</strong>
+                    <small>{option.label}</small>
+                  </span>
+                </label>
+              ))}
+            </RadioGroupRoot>
+            {manualRef ? (
+              <p className="dialog-note">
+                Matching to <span className="mono">{manualRef}</span> clears the exception, sets the table status to
+                Matched and can be undone for ten seconds.
+              </p>
+            ) : (
+              <p className="dialog-note">Select one reference to continue. Match payment stays disabled until you do.</p>
+            )}
+          </>
+        ) : null}
+      </LedgerDialog>
+
+      <LedgerDialog
+        open={Boolean(duplicatePayment)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setDuplicateTarget(null);
+            setSwipeEpoch((value) => value + 1);
+          }
+        }}
+        title={duplicatePayment ? `Mark ${duplicatePayment.reference} as duplicate?` : "Mark duplicate?"}
+        description={
+          duplicatePayment
+            ? `${duplicatePayment.account} · ${moneyFor(duplicatePayment.amount)}. Duplicate decisions always need confirmation and can be undone from the toast or activity log.`
+            : ""
+        }
+        size="sm"
+        tone="duplicate"
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              className="ledger-btn"
+              onClick={() => {
+                setDuplicateTarget(null);
+                setSwipeEpoch((value) => value + 1);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button type="button" className="ledger-btn ledger-btn--duplicate" onClick={confirmDuplicate}>
+              <Copy aria-hidden="true" />
+              Mark duplicate
+            </Button>
+          </>
+        }
+      >
+        {duplicatePayment ? (
+          <>
+            <p className="dialog-copy">{duplicatePayment.remittance}</p>
+            {duplicateRelated ? (
+              <div className="confirm-refs">
+                <span className="micro-label">Duplicate of</span>
+                <p className="mono">
+                  {duplicateRelated.reference} · {duplicateRelated.account} · {moneyFor(duplicateRelated.amount)}
+                </p>
+              </div>
+            ) : null}
+            <p className="dialog-note dialog-note--warn">
+              This keeps {duplicateRelated?.reference || "the earlier payment"} as the live payment and records{" "}
+              {duplicatePayment.reference} as a duplicate. It counts as cleared for this close.
+            </p>
+          </>
+        ) : null}
+      </LedgerDialog>
+
+      <LedgerDialog
+        open={Boolean(keepBothPayment)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setKeepBothTarget(null);
+            setKeepBothReason("");
+            setKeepBothError("");
+            setSwipeEpoch((value) => value + 1);
+          }
+        }}
+        title={keepBothPayment ? `Keep both · ${keepBothPayment.reference}` : "Keep both payments"}
+        description={
+          keepBothPayment
+            ? `${keepBothPayment.account} · ${moneyFor(keepBothPayment.amount)}. Keep both payments only with a reason recorded for the audit trail.`
+            : ""
+        }
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              className="ledger-btn"
+              onClick={() => {
+                setKeepBothTarget(null);
+                setKeepBothReason("");
+                setKeepBothError("");
+                setSwipeEpoch((value) => value + 1);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button type="button" className="ledger-btn ledger-btn--primary" onClick={confirmKeepBoth}>
+              Keep both
+            </Button>
+          </>
+        }
+      >
+        {keepBothPayment ? (
+          <>
+            <p className="dialog-copy">{keepBothPayment.remittance}</p>
+            {keepBothRelated ? (
+              <div className="confirm-refs">
+                <span className="micro-label">Linked invoice</span>
+                <p className="mono">
+                  {keepBothRelated.reference} · {keepBothRelated.account} · {moneyFor(keepBothRelated.amount)}
+                </p>
+              </div>
+            ) : null}
+            <div className="form-field">
+              <label htmlFor="keepBothReason" className="form-label">
+                Reason for keeping both <span className="form-required">(required)</span>
+              </label>
+              <textarea
+                id="keepBothReason"
+                ref={keepBothFieldRef}
+                className={`ledger-textarea ${keepBothError ? "is-invalid" : ""}`}
+                rows={3}
+                maxLength={240}
+                value={keepBothReason}
+                onChange={(event) => {
+                  setKeepBothReason(event.target.value);
+                  if (keepBothError) setKeepBothError("");
+                }}
+                placeholder="e.g. Two separate milestones were invoiced at the same amount."
+                aria-invalid={Boolean(keepBothError)}
+                aria-describedby={`keepBothHelp${keepBothError ? " keepBothError" : ""}`}
+              />
+              <p id="keepBothHelp" className="form-help">
+                A reason is required before both payments can stay in the ledger. {keepBothReason.trim().length}/240
+                characters used.
+              </p>
+              {keepBothError ? (
+                <p id="keepBothError" className="form-error" role="alert">
+                  {keepBothError}
+                </p>
+              ) : null}
+            </div>
+            <p className="dialog-note">
+              Keeping both sets {keepBothPayment.reference} to Matched, removes the duplicate warning from both rows
+              and records your reason in the activity log. The whole change can be undone.
+            </p>
+          </>
+        ) : null}
+      </LedgerDialog>
+
+      <LedgerDialog
+        open={resetOpen}
+        onOpenChange={setResetOpen}
+        title="Reset sample data?"
+        description="This restores the original three exceptions and clears every decision, status change, activity entry and checklist step saved in this browser. It cannot be undone."
+        size="sm"
+        tone="duplicate"
+        footer={
+          <>
+            <Button type="button" variant="outline" className="ledger-btn" onClick={() => setResetOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="button" className="ledger-btn ledger-btn--danger" onClick={resetSampleData}>
+              <RotateCcw aria-hidden="true" />
+              Reset sample data
+            </Button>
+          </>
+        }
+      >
+        <div className="confirm-summary">
+          <div>
+            <span className="micro-label">Current session</span>
+            <p className="mono">
+              {state.exceptions} open · {state.decisionCount} decisions recorded
+            </p>
+          </div>
+          <div>
+            <span className="micro-label">After reset</span>
+            <p className="mono">3 open · Ridgeway Studio, Bell &amp; Sons, Pennant Group</p>
+          </div>
+          <div>
+            <span className="micro-label">Balance after reset</span>
+            <p className="mono">
+              {moneyFor(state.balance)} ({signedMoney(DATA.meta.balanceChange)} vs last month)
+            </p>
+          </div>
+        </div>
+      </LedgerDialog>
+    </div>
   );
 }

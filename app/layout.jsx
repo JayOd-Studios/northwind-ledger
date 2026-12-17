@@ -1,10 +1,9 @@
-import Script from "next/script";
 import "./src/styles.css";
 
 export const metadata = {
   title: "Northwind Ledger — sample reconciliation workspace",
   description:
-    "A sample fintech dashboard: reconcile payments, clear exceptions and export the ledger. Fictional product, built as a portfolio template by JayOd Studios.",
+    "A quiet, light-only sample finance workspace: reconcile payments, decide exceptions and export the ledger for Friday's close. Fictional company, built as a portfolio template by JayOd Studios.",
   alternates: {
     canonical: "https://jayod-studios.github.io/northwind-ledger/"
   },
@@ -13,7 +12,7 @@ export const metadata = {
     siteName: "Northwind Ledger",
     title: "Northwind Ledger — sample reconciliation workspace",
     description:
-      "A sample fintech dashboard: reconcile payments, clear exceptions and export the ledger.",
+      "A quiet sample reconciliation workspace: clear exceptions and export the ledger for Friday's close. Fictional company.",
     url: "https://jayod-studios.github.io/northwind-ledger/"
   },
   twitter: {
@@ -22,33 +21,19 @@ export const metadata = {
 };
 
 export const viewport = {
-  themeColor: "#0c121c"
+  themeColor: "#f3f0e9",
+  colorScheme: "light"
 };
-
-const themeBoot = `(function () {
-  var theme = null;
-  try {
-    theme = window.localStorage.getItem("northwind-theme");
-  } catch (error) {
-    theme = null;
-  }
-  if (theme !== "light" && theme !== "dark") {
-    theme = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
-  }
-  document.documentElement.setAttribute("data-theme", theme);
-})();`;
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="en" data-theme="dark" suppressHydrationWarning>
+    <html lang="en">
       <body>
-        <Script id="northwind-theme" strategy="beforeInteractive">
-          {themeBoot}
-        </Script>
         {children}
         <noscript>
-          <p className="empty">
-            This sample draws its ledger with JavaScript. Enable it to use the table.
+          <p className="noscript-note">
+            JavaScript is off. This shows the sample close as of 3 Nov 2026 09:41. Decisions, undo and CSV export
+            need JavaScript.
           </p>
         </noscript>
       </body>

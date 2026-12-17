@@ -1,301 +1,231 @@
 #!/usr/bin/env node
-/* Northwind Ledger — zero-dependency checks for the Next.js sample.
+/* Northwind Ledger — zero-dependency checks for the sample workspace.
  *
  * Run from this folder:  node check.mjs
  *
- * This is a guardrail, not a validator replacement. It checks the ledger
- * shape, colour contrast, target sizes, source wiring, motion hooks, the
- * dev-only QA boundary and the exported GitHub Pages output.
+ * Checks the data and its derived figures, the source wiring for the quiet
+ * light-only design, and that the exported static HTML tells the truth.
  */
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import vm from "node:vm";
+
+import { DATA } from "./app/src/data.js";
+import {
+  buildCsv,
+  csvFilename,
+  deriveRange,
+  deriveState,
+  headlineFor,
+  STORAGE_KEY
+} from "./app/src/lib/ledger.js";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const read = (file) => readFileSync(join(root, file), "utf8");
 const exists = (file) => existsSync(join(root, file));
 
-const css = read("app/src/styles.css");
-const dataSource = read("app/src/data.js");
-const appSource = read("app/src/NorthwindApp.jsx");
-const layoutSource = read("app/layout.jsx");
-const chartSource = read("app/src/components/ChartPanel.jsx");
-const summarySource = read("app/src/components/Summary.jsx");
-const ledgerSource = read("app/src/components/LedgerPanel.jsx");
-const readme = read("README.md");
-const pkg = JSON.parse(read("package.json"));
-const gitignore = read(".gitignore");
-const playwrightConfig = read("playwright.config.js");
-
 let passed = 0;
-let failed = 0;
 const problems = [];
 
 function check(name, condition, detail) {
   if (condition) {
     passed += 1;
-    return;
+  } else {
+    problems.push(name + (detail ? " — " + detail : ""));
   }
-  failed += 1;
-  problems.push(name + (detail ? " — " + detail : ""));
 }
 
 function group(title) {
   console.log("\n" + title);
 }
 
-function tokensIn(block) {
-  const tokens = {};
-  const re = /--([a-z0-9-]+):\s*(#[0-9a-fA-F]{6})/g;
-  let match;
-  while ((match = re.exec(block))) tokens[match[1]] = match[2];
-  return tokens;
-}
+const review = DATA.payments.filter((payment) => payment.initialStatus === "review");
+const initial = deriveState({});
+const allResolved = deriveState(
+  Object.fromEntries(review.map((payment) => [payment.id, { status: "matched" }]))
+);
+const eur = (cents) => "$" + (cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2 });
 
-function blockFor(selector) {
-  const start = css.indexOf(selector);
-  if (start === -1) return "";
-  const open = css.indexOf("{", start);
-  if (open === -1) return "";
-  const close = css.indexOf("}", open);
-  if (close === -1) return "";
-  return css.slice(open + 1, close);
-}
+group("Sample data and reconciled figures");
+check("nine sample payments", DATA.payments.length === 9, String(DATA.payments.length));
+check("three initial exceptions", review.length === 3, String(review.length));
+check("total payments 1,207", DATA.meta.totalPayments === 1207, String(DATA.meta.totalPayments));
+check("initial matched 1,204", initial.matched === 1204 && initial.total === 1207);
+check("initial match rate 99.8%", initial.percent.toFixed(1) === "99.8", initial.percent.toFixed(2));
+check("matched = total - exceptions", initial.matched === initial.total - initial.exceptions);
+check("initial held value $33,035.50", initial.heldValue === 3303550, String(initial.heldValue));
+check("initial cleared value $1,828,384.50", initial.clearedValue === 182838450, String(initial.clearedValue));
+check(
+  "cleared + held = close value $1,861,420.00",
+  initial.clearedValue + initial.heldValue === DATA.meta.closeValue &&
+    DATA.meta.closeValue === 186142000
+);
+check(
+  "balance = prior month + net movement",
+  DATA.meta.balance === DATA.meta.priorBalance + DATA.meta.balanceChange &&
+    DATA.meta.balance === 28410200 &&
+    DATA.meta.priorBalance === 25276000 &&
+    DATA.meta.balanceChange === 3134200
+);
+check(
+  "balance change +12.4%",
+  ((DATA.meta.balanceChange / DATA.meta.priorBalance) * 100).toFixed(1) === "12.4"
+);
+check("runway 38 days from $7,476.10 daily outflow", initial.runwayDays === 38 && DATA.meta.dailyOutflow === 747610);
+check(
+  "all cleared never lands at zero matched",
+  allResolved.exceptions === 0 &&
+    allResolved.matched === 1207 &&
+    allResolved.percent === 100 &&
+    allResolved.heldValue === 0 &&
+    allResolved.clearedValue === DATA.meta.closeValue &&
+    allResolved.pairOpen === false
+);
+check("oldest exception is INV-2026", initial.oldest?.reference === "INV-2026" && initial.oldestAge === 6, initial.oldestAge + " days");
+check("headline at three exceptions", headlineFor(3) === "Three payments need a second pair of eyes.");
+check("headline at two / one", headlineFor(2) === "Two payments need a second pair of eyes." && headlineFor(1) === "One payment needs a second pair of eyes.");
+check("headline at zero", headlineFor(0) === "All payments matched. Ready to export.");
 
-function channel(value) {
-  const normal = value / 255;
-  return normal <= 0.03928 ? normal / 12.92 : Math.pow((normal + 0.055) / 1.055, 2.4);
-}
+group("Chart ranges reconcile");
+const range9 = deriveRange(DATA.ranges["9w"]);
+const quarter = deriveRange(DATA.ranges.quarter);
+const year = deriveRange(DATA.ranges.year);
+check("9 weeks: 9 points, total $284,102.00", range9.points.length === 9 && range9.total === 28410200 && range9.total === DATA.meta.balance);
+check("9 weeks: movement +$31,342.00", range9.delta === 3134200 && range9.delta === DATA.meta.balanceChange);
+check("9 weeks: change sum = movement", range9.changeSum === range9.delta);
+check("Quarter: 3 points, total $758,400.00, movement +$76,800.00", quarter.points.length === 3 && quarter.total === 75840000 && quarter.delta === 7680000 && quarter.changeSum === quarter.delta);
+check("Year: 12 points, total $2,864,000.00, movement +$512,400.00", year.points.length === 12 && year.total === 286400000 && year.delta === 51240000 && year.changeSum === year.delta);
 
-function luminance(hex) {
-  const clean = hex.replace("#", "");
-  return (
-    0.2126 * channel(parseInt(clean.slice(0, 2), 16)) +
-    0.7152 * channel(parseInt(clean.slice(2, 4), 16)) +
-    0.0722 * channel(parseInt(clean.slice(4, 6), 16))
+group("CSV export contract");
+const csv = buildCsv(initial.payments);
+const lines = csv.trim().split(/\r?\n/);
+check("CSV header has 9 columns", lines[0] === "Payer,Invoice,Date,Amount (USD),Status,Decision,Decision time,Decision note,Related invoice");
+check("CSV has header + 9 rows", lines.length === 10, String(lines.length));
+check("initial CSV has 6 Matched and 3 Needs review", (csv.match(/,Matched,/g) || []).length === 6 && (csv.match(/,Needs review,/g) || []).length === 3);
+check("CSV file name", csvFilename() === "northwind-ledger-sample-close-2026-11-06.csv", csvFilename());
+check("storage key", STORAGE_KEY === "northwind-ledger-v2");
+
+group("Source wiring");
+const required = [
+  "app/src/NorthwindApp.jsx",
+  "app/src/data.js",
+  "app/src/lib/ledger.js",
+  "app/src/lib/format.js",
+  "app/src/styles.css",
+  "components/data-table.jsx",
+  "components/chart-area-interactive.jsx",
+  "components/section-cards.jsx",
+  "components/app-sidebar.jsx",
+  "components/site-header.jsx",
+  "components/ledger/LedgerHero.jsx",
+  "components/ledger/ExceptionsPanel.jsx",
+  "components/ledger/ExportPanel.jsx",
+  "components/ledger/ActivityPanel.jsx",
+  "components/ledger/SettingsPanel.jsx",
+  "components/ledger/PaymentDrawer.jsx",
+  "components/ledger/CommandPalette.jsx",
+  "components/ledger/ToastHost.jsx",
+  "components/ledger/CounterValue.jsx",
+  "components/ledger/InfoTip.jsx",
+  "components/ledger/LedgerDialog.jsx",
+  "components/Counter.jsx",
+  "components/SpringCheck.jsx",
+  "components/SwipeRow.jsx",
+  "components/Stepper.jsx",
+  "components/ui/sidebar.jsx",
+  "components/ui/chart.jsx",
+  "components/ui/animated-list.jsx",
+  "components/ui/border-beam.jsx",
+  "components/ui/animated-circular-progress-bar.jsx",
+  "scripts/publish.mjs",
+  "tests/northwind.spec.js",
+  "tests/a11y.spec.js",
+  "tests/motion.spec.js",
+  "README.md"
+];
+for (const file of required) check("exists " + file, exists(file));
+check("debug route app/mini removed", !exists("app/mini"));
+const sourceText = [
+  "app/src/NorthwindApp.jsx",
+  "components/data-table.jsx",
+  "components/chart-area-interactive.jsx",
+  "components/ledger/ExceptionsPanel.jsx",
+  "components/ledger/ExportPanel.jsx",
+  "components/ledger/ActivityPanel.jsx",
+  "components/ledger/CommandPalette.jsx",
+  "components/section-cards.jsx"
+]
+  .map(read)
+  .join("\n");
+check("no leftover QA debug flags", !/qaDebug|qaToast|qaHide|clicktest/.test(sourceText));
+const tableSource = read("components/data-table.jsx");
+check(
+  "TanStack auto-reset loop fix in place",
+  /autoResetAll:\s*false/.test(tableSource) &&
+    /autoResetPageIndex:\s*false/.test(tableSource) &&
+    /autoResetExpanded:\s*false/.test(tableSource)
+);
+const counterValue = read("components/ledger/CounterValue.jsx");
+check("one counter system: React Bits Counter", /@\/components\/Counter/.test(counterValue) && !/number-ticker/.test(counterValue));
+check("activity uses Magic UI AnimatedList", /@\/components\/ui\/animated-list/.test(read("components/ledger/ActivityPanel.jsx")));
+const cards = read("components/section-cards.jsx");
+check("BorderBeam only on Needs review card", (cards.match(/<BorderBeam/g) || []).length === 1 && /exceptions > 0 \? "has-beam" : "is-clear"/.test(cards));
+check("ring turns green only when all matched", /allMatched \? "var\(--matched\)" : "var\(--amber\)"/.test(read("components/ledger/LedgerHero.jsx")));
+check("swipe full-swipe only for reversible decisions", /fullSwipe = primaryId === "accept-difference" \|\| primaryId === "mark-matched"/.test(read("components/ledger/ExceptionsPanel.jsx")));
+const css = read("app/src/styles.css");
+check("reduced motion hides beam and ring transition", /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.ledger-beam-frame\s*\{\s*display: none !important;/.test(css));
+check("collapsed sidebar hides labels and footer", /\[data-collapsible="icon"\] \.ledger-sidebar \.sidebar-note/.test(css) && /\[data-collapsible="icon"\] \.ledger-sidebar \[data-slot="sidebar-footer"\]/.test(css));
+check("tablet/mobile hides invoice and date columns", /\.payments-table \.col-reference,\s*\.payments-table \.col-date\s*\{\s*display: none;/.test(css));
+const layout = read("app/layout.jsx");
+check("light-only colour scheme", /colorScheme:\s*"light"/.test(layout));
+check("noscript truth note", /<noscript>[\s\S]*JavaScript is off/.test(layout));
+const readme = read("README.md");
+for (const term of ["shadcn", "TanStack Table", "Animate UI", "Magic UI", "React Bits", "ActivityRibbon", "prefers-reduced-motion"]) {
+  check("README documents " + term, readme.includes(term));
+}
+const pkg = JSON.parse(read("package.json"));
+check("package scripts", Boolean(pkg.scripts.build && pkg.scripts.check && pkg.scripts.test));
+check("no dark-mode only dependencies imported by app", !/next-themes/.test(sourceText));
+
+group("Exported static output");
+check("out/index.html exists", exists("out/index.html"));
+if (exists("out/index.html")) {
+  const html = read("out/index.html");
+  const text = html
+    .replace(/<script[\s\S]*?<\/script>/g, " ")
+    .replace(/<style[\s\S]*?<\/style>/g, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&#x27;|&#39;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/\s+/g, " ")
+    .replace(/\s+([.,;:])/g, "$1");
+  check("static h1 is true", html.includes("Three payments need a second pair of eyes."));
+  check("static ring aria-label", html.includes('aria-label="1,204 of 1,207 payments matched, 99.8%"'));
+  check("static matched count and rate", text.includes("1,204 of 1,207 payments are matched") && text.includes("99.8%"));
+  check("static balance and movement", text.includes("$284,102.00") && text.includes("+$31,342.00"));
+  check("static cleared and held values", text.includes("$1,828,384.50") && text.includes("$33,035.50"));
+  check("static runway figures", html.includes(">38<") && text.includes("$7,476.10"));
+  check("static export stays locked with 3 remaining", text.includes("Export ledger (3 remaining)"));
+  check("static chart maths", text.includes("Sum of 9 weekly nets = $284,102.00."));
+  check("static noscript note", text.includes("JavaScript is off"));
+  check("static fictional-company note", /fictional company/i.test(text));
+  check("no loading skeleton text in static HTML", !/Loading payments table/.test(text));
+  check("404 export exists", exists("out/404.html"));
+  check(
+    "published root index.html matches out/index.html",
+    exists("index.html") && read("index.html") === html,
+    "run `npm run build` to publish out/ to the repo root"
   );
 }
 
-function contrast(a, b) {
-  const one = luminance(a);
-  const two = luminance(b);
-  return (Math.max(one, two) + 0.05) / (Math.min(one, two) + 0.05);
-}
+const generatedDirs = ["app/mini", "test-results"].filter(exists);
+check("no leftover temp directories", generatedDirs.length === 0, generatedDirs.join(", "));
 
-/* ---------- Source layout ---------- */
-
-group("Next.js source layout");
-
-[
-  "app/layout.jsx",
-  "app/page.jsx",
-  "app/icon.svg",
-  "app/src/NorthwindApp.jsx",
-  "app/src/data.js",
-  "app/src/styles.css",
-  "components/ui/button.jsx",
-  "components/ui/input.jsx",
-  "components/motion/count-up.jsx",
-  "components/motion/scrub-progress.jsx",
-  "next.config.mjs",
-  "postcss.config.mjs",
-  "components.json",
-  "jsconfig.json",
-  "scripts/publish.mjs"
-].forEach((file) => check(file + " exists", exists(file)));
-
-check("Next.js static export is configured", /output:\s*"export"/.test(read("next.config.mjs")));
-check("GitHub Pages base path is configured", /basePath:\s*"\/northwind-ledger"/.test(read("next.config.mjs")));
-check("trailing slashes are enabled", /trailingSlash:\s*true/.test(read("next.config.mjs")));
-check("images are unoptimized for static export", /unoptimized:\s*true/.test(read("next.config.mjs")));
-check("Tailwind PostCSS plugin is configured", /@tailwindcss\/postcss/.test(read("postcss.config.mjs")));
-check("Tailwind 4 is imported", /@import "tailwindcss"/.test(css));
-check("shadcn/ui config points at the stylesheet", /"css":\s*"app\/src\/styles\.css"/.test(read("components.json")));
-check("shadcn/ui Button is used", /@\/components\/ui\/button/.test(read("app/src/components/Topbar.jsx")));
-check("shadcn/ui Input is used", /@\/components\/ui\/input/.test(read("app/src/components/Topbar.jsx")));
-check("publish script copies the Next export", /out/.test(read("scripts/publish.mjs")) && /_next/.test(read("scripts/publish.mjs")));
-
-/* ---------- Data ---------- */
-
-group("Ledger data");
-
-const sandbox = {};
-vm.runInNewContext(
-  dataSource.replace("export const DATA =", "globalThis.DATA ="),
-  sandbox,
-  { timeout: 1000 }
-);
-const NW = sandbox.DATA;
-
-check("DATA is defined", Boolean(NW));
-if (NW) {
-  check("nine recent payments", NW.payments.length === 9);
-  check("six matched", NW.payments.filter((payment) => payment.status === "matched").length === 6);
-  check("three exceptions", NW.payments.filter((payment) => payment.status === "review").length === 3);
-  check("payment IDs are unique", new Set(NW.payments.map((payment) => payment.id)).size === NW.payments.length);
-  check("references are unique", new Set(NW.payments.map((payment) => payment.reference)).size === NW.payments.length);
-  check("amounts are integer cents", NW.payments.every((payment) => Number.isInteger(payment.amount)));
-  check("expected is null or integer cents", NW.payments.every((payment) => payment.expected === null || Number.isInteger(payment.expected)));
-  check("dates are ISO calendar dates", NW.payments.every((payment) => /^\d{4}-\d{2}-\d{2}$/.test(payment.date)));
-  check("review rows carry a reason", NW.payments.filter((payment) => payment.status === "review").every((payment) => payment.reason.length > 0));
-  check("balance is $284,102", NW.meta.balance === 28410200);
-  check("total payments are 1,207", NW.meta.totalPayments === 1207);
-  check("cleared payments are 1,204", NW.meta.cleared === 1204);
-  check("runway is 38 days", NW.meta.runwayDays === 38);
-  check("sample is dated 3 November 2026", NW.meta.asOf.startsWith("2026-11-03"));
-  check("9W total is $284,102", NW.ranges["9w"].total === 28410200);
-  check("9W delta is $31,342", NW.ranges["9w"].delta === 3134200);
-  check("9W ends at $5,642", NW.ranges["9w"].net[8] === 564200);
-  check("6M total is $1,420,880", NW.ranges["6m"].total === 142088000);
-  check("1Y total is $2,864,000", NW.ranges["1y"].total === 286400000);
-  Object.keys(NW.ranges).forEach((key) => {
-    const range = NW.ranges[key];
-    check(key + " labels, values and nets line up", range.labels.length === range.values.length && range.values.length === range.net.length);
-    check(key + " has five y ticks", range.yticks.length === 5);
-    check(key + " values stay in 0–1", range.values.every((value) => value >= 0 && value <= 1));
-  });
-}
-
-/* ---------- CSS and contrast ---------- */
-
-group("Styles, targets and contrast");
-
-const darkBlock = blockFor(":root {\n  --bg:");
-const lightBlock = blockFor(':root[data-theme="light"]');
-const dark = tokensIn(darkBlock);
-const light = tokensIn(lightBlock);
-
-check("dark token deck exists", Object.keys(dark).length > 10);
-check("light token deck exists", Object.keys(light).length > 10);
-check("color-scheme is declared in both decks", (css.match(/color-scheme:/g) || []).length >= 2);
-check("reduced-motion block exists", /prefers-reduced-motion:\s*reduce/.test(css));
-check("print styles exist", /@media print/.test(css));
-check("focus-visible styles exist", /:focus-visible/.test(css));
-check("only Tailwind imports are allowed", (css.match(/@import/g) || []).length === 2 && /@import "tw-animate-css"/.test(css));
-check("no remote CSS assets", !/url\(\s*['"]?https?:/i.test(css));
-check("summary scrub styles exist", /\.summary-scrub/.test(css));
-
-check("primary buttons are 40px tall", /\.btn\s*\{[^}]*min-height:\s*40px/.test(css));
-check("icon buttons are 40px square", /\.icon-btn\s*\{[^}]*width:\s*40px[^}]*height:\s*40px/.test(css));
-check("search control is 40px tall", /\.search\s*\{[^}]*min-height:\s*40px/.test(css));
-check("back link is 40px tall", /\.back-gallery\s*\{[^}]*min-height:\s*40px/.test(css));
-check("compact tabs are 28px", /\.tab\s*\{[^}]*min-height:\s*28px/.test(css));
-check("compact chips are 30px", /\.chip\s*\{[^}]*min-height:\s*30px/.test(css));
-check("status controls are 28px", /\.status\s*\{[^}]*min-height:\s*28px/.test(css));
-check("text links are 28px", /\.text-link\s*\{[^}]*min-height:\s*28px/.test(css));
-
-const textPairs = [
-  ["text", "panel"],
-  ["text", "bg"],
-  ["muted", "panel"],
-  ["muted", "bg"],
-  ["muted", "panel-2"],
-  ["faint", "panel"],
-  ["placeholder", "panel"],
-  ["axis", "panel"],
-  ["mint", "panel"],
-  ["mint", "bg"],
-  ["mint", "panel-2"],
-  ["warn", "panel"],
-  ["warn", "panel-2"],
-  ["mint-ink", "mint"],
-  ["avatar-ink", "avatar-a"]
-];
-
-["dark", "light"].forEach((themeName) => {
-  const tokens = themeName === "dark" ? dark : light;
-  textPairs.forEach(([foreground, background]) => {
-    const fg = tokens[foreground];
-    const bg = tokens[background];
-    if (!fg || !bg) {
-      check(themeName + " " + foreground + "/" + background + " tokens exist", false);
-      return;
-    }
-    const value = contrast(fg, bg);
-    check(
-      themeName + " " + foreground + " on " + background + " ≥ 4.5:1",
-      value >= 4.5,
-      value.toFixed(2) + ":1"
-    );
-  });
-
-  ["panel", "bg"].forEach((background) => {
-    const fg = tokens["control-line"];
-    const bg = tokens[background];
-    const value = contrast(fg, bg);
-    check(
-      themeName + " control border on " + background + " ≥ 3:1",
-      value >= 3,
-      value.toFixed(2) + ":1"
-    );
-  });
-});
-
-/* ---------- Behaviour and motion ---------- */
-
-group("Behaviour and motion");
-
-check("state is persisted locally", /localStorage/.test(appSource) && /northwind-ledger-v1/.test(read("app/src/lib/ledger.js")));
-check("theme is applied before paint", /data-theme/.test(layoutSource) && /matchMedia/.test(layoutSource));
-check("native dialog is used", /showModal\(\)/.test(appSource));
-check("sorting updates aria-sort", /aria-sort/.test(ledgerSource));
-check("filters use aria-pressed", /aria-pressed/.test(ledgerSource));
-check("CSV export is implemented", /text\/csv/.test(appSource) && /createObjectURL/.test(appSource));
-check("undo is available", /Undo/.test(appSource) && /undoChanges/.test(appSource));
-check("reduced motion is respected", /prefers-reduced-motion/.test(chartSource) && /useReducedMotion/.test(read("components/motion/scrub-progress.jsx")) && /useReducedMotion/.test(read("components/motion/count-up.jsx")));
-check("no fetch or XHR", !/\bfetch\s*\(|XMLHttpRequest|sendBeacon/.test(appSource));
-check("no remote URLs in app source", !/https?:\/\/(?!www\.w3\.org\/2000\/svg)/.test(appSource));
-check("no innerHTML writes", !/\.innerHTML\s*=/.test(appSource));
-check("gallery link is guarded on GitHub Pages", /github\.io/.test(appSource) && /back-gallery/.test(appSource));
-check("scroll-linked chart draw is implemented", /useScroll/.test(chartSource) && /useTransform/.test(chartSource) && /pathLength/.test(chartSource));
-check("chart area clip reveal is implemented", /clipPath/.test(chartSource) && /chartRevealClip/.test(chartSource));
-check("summary scrub is implemented", /ScrubProgress/.test(summarySource) && /useScroll/.test(read("components/motion/scrub-progress.jsx")));
-check("count-up metrics are implemented", /CountUp/.test(summarySource) && /animate\(/.test(read("components/motion/count-up.jsx")));
-check("ledger rows use scroll reveal", /motion\.tr/.test(ledgerSource) && /whileInView/.test(ledgerSource));
-
-check("README names the data source", /app\/src\/data\.js/.test(readme));
-check("README names the layout", /app\/layout\.jsx/.test(readme));
-check("README names the checker", /check\.mjs/.test(readme));
-check("README does not claim 44px-ish targets", !/44px-ish/i.test(readme));
-
-/* ---------- Dev-only QA ---------- */
-
-group("Dev-only QA");
-
-check("Next.js is a runtime dependency", Boolean(pkg.dependencies && pkg.dependencies.next));
-check("React 19 is a runtime dependency", Boolean(pkg.dependencies && /^19\./.test(pkg.dependencies.react || "")));
-check("Tailwind 4 is a dev dependency", Boolean(pkg.devDependencies && /4\./.test(pkg.devDependencies.tailwindcss || "")));
-check("Playwright is a dev dependency", Boolean(pkg.devDependencies && pkg.devDependencies["@playwright/test"]));
-check("axe-core is a dev dependency", Boolean(pkg.devDependencies && pkg.devDependencies["@axe-core/playwright"]));
-check("test scripts exist", Boolean(pkg.scripts && pkg.scripts.test && pkg.scripts["test:a11y"]));
-check("QA output is ignored", /node_modules/.test(gitignore) && /test-results/.test(gitignore) && /playwright-report/.test(gitignore));
-check("Playwright starts the static server", /webServer/.test(playwrightConfig) && /python3 -m http\.server/.test(playwrightConfig));
-check("Playwright covers desktop and mobile", /name: "desktop"/.test(playwrightConfig) && /name: "mobile"/.test(playwrightConfig));
-check("interaction tests are present", read("tests/northwind.spec.js").includes("mobile drawer"));
-check("axe tests are present", read("tests/a11y.spec.js").includes("WCAG A/AA"));
-
-/* ---------- Export ---------- */
-
-group("GitHub Pages export");
-
-check(".nojekyll exists for GitHub Pages", exists(".nojekyll"));
-check("root index.html exists", exists("index.html"));
-check("root _next directory exists", exists("_next"));
-check("root icon.svg exists", exists("icon.svg"));
-if (exists("index.html")) {
-  const html = read("index.html");
-  check("export references the base path", html.includes("/northwind-ledger/_next/"));
-  check("export has the page title", /<title>Northwind Ledger/.test(html));
-}
-
-/* ---------- Result ---------- */
-
-if (failed) {
-  console.error("\n" + failed + " check" + (failed === 1 ? "" : "s") + " failed:");
-  problems.forEach((problem) => console.error("  ✗ " + problem));
-  process.exitCode = 1;
-} else {
-  console.log("\nAll " + passed + " checks passed.");
+console.log("\n" + passed + " checks passed, " + problems.length + " failed.");
+if (problems.length) {
+  console.error("\nProblems:");
+  for (const problem of problems) console.error(" - " + problem);
+  process.exit(1);
 }

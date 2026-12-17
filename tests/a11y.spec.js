@@ -17,23 +17,22 @@ async function scan(page) {
   return new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
 }
 
-test("has no WCAG A/AA violations in either theme", async ({ page }) => {
+test("has no WCAG A/AA violations on the close screen", async ({ page }) => {
   await page.goto("./");
-  await expect(page.locator("#reconTitle")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Three payments");
 
-  const dark = await scan(page);
-  expect(dark.violations, formatViolations(dark)).toEqual([]);
-
-  await page.locator("#themeToggle").click();
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
-  const light = await scan(page);
-  expect(light.violations, formatViolations(light)).toEqual([]);
+  const result = await scan(page);
+  expect(result.violations, formatViolations(result)).toEqual([]);
 });
 
-test("has no WCAG A/AA violations with the matching dialog open", async ({ page }) => {
+test("has no WCAG A/AA violations with the manual-match dialog open", async ({ page }) => {
   await page.goto("./");
-  await page.locator("#reviewList .review-open").first().click();
-  await expect(page.locator("#matchDialog")).toHaveJSProperty("open", true);
+  await page
+    .locator("#exceptions .exception-card")
+    .filter({ hasText: "Bell & Sons" })
+    .getByRole("button", { name: "Match manually", exact: true })
+    .click();
+  await expect(page.locator(".ledger-dialog").filter({ hasText: "Match manually · INV-2031" })).toBeVisible();
 
   const result = await scan(page);
   expect(result.violations, formatViolations(result)).toEqual([]);

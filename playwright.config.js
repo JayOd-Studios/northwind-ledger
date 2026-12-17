@@ -11,7 +11,7 @@ module.exports = defineConfig({
   expect: { timeout: 5_000 },
   use: {
     baseURL: "http://127.0.0.1:4173/northwind-ledger/",
-    colorScheme: "dark",
+    colorScheme: "light",
     trace: "on-first-retry",
     screenshot: "only-on-failure",
   },
@@ -27,7 +27,7 @@ module.exports = defineConfig({
       use: {
         ...devices["Desktop Chrome"],
         viewport: { width: 1440, height: 1000 },
-        colorScheme: "dark",
+        colorScheme: "light",
       },
     },
     {
@@ -36,7 +36,7 @@ module.exports = defineConfig({
         ...devices["Pixel 7"],
         browserName: "chromium",
         viewport: { width: 390, height: 844 },
-        colorScheme: "dark",
+        colorScheme: "light",
       },
     },
   ],

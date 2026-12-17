@@ -1,160 +1,75 @@
-# Northwind Ledger — sample reconciliation workspace
+# Northwind Ledger — quiet reconciliation workspace
 
-A self-contained sample site: a dark reconciliation workspace with a light
-"ledger paper" theme, a queue that drives the whole page, a sortable/searchable
-ledger, CSV export, undo, and a chart you can inspect with a pointer or keyboard.
-It is a **portfolio template**, not a working product — there is no backend, and
-every figure is fictional.
-
-Fictional company. Do not present it as client work.
+A self-contained sample finance workspace for **closing the books on a Friday**:
+clear three payment exceptions, review the totals and export the ledger CSV. It
+is light-only, paper-white and deliberately quiet. Fictional company. Portfolio
+template — not client work, no backend, no tracking; decisions stay in this
+browser.
 
 - Sector: Fintech dashboard / internal tool
-- Runtime: Next.js 16.5.2 (App Router, static export) + React 19.3.1, Tailwind CSS 4.3.5 + shadcn/ui, Motion 15 for scroll-linked motion. No webfonts, CDN or tracking.
-- Dev-only QA: Playwright and axe-core. Neither is loaded by the deployed sample.
-- Run: `npm install` then `npm run dev` at <http://localhost:3000/northwind-ledger/>.
-- Build: `npm run build` exports to `out/`, then publishes the static files to this folder's root for GitHub Pages.
-- Files: `app/`, `components/`, `lib/`, `next.config.mjs`, `postcss.config.mjs`, `components.json`, `jsconfig.json`, `scripts/publish.mjs`, `check.mjs`, `package.json`, `package-lock.json`, `playwright.config.js`, `tests/`, `README.md`.
+- Runtime: Next.js 16.5.2 (App Router, static export) + React 19.3.1, Tailwind CSS 4.3.5, shadcn/ui, custom CSS in `app/src/styles.css`. No webfonts, CDN or analytics.
+- Run: `npm install`, then `npm run dev` at <http://localhost:3000/northwind-ledger/>.
+- Build: `npm run build` exports to `out/` and publishes the static files to this folder's root (`scripts/publish.mjs`) for GitHub Pages.
+- QA: `npm run check` (zero-dependency data/source/export guardrail) and `npm run test` (Playwright + axe-core; dev-only, never shipped).
+- Fictional company disclaimer: Northwind Ltd and every figure here are invented for the sample.
 
-## The idea
+## Design rules
 
-The first version was a dashboard with four KPI cards and a chart. This version is
-built around the job the product actually does: **close the books**. The hero is a
-reconciliation queue, not a scoreboard. It states how many payments need a second
-pair of eyes, shows the next one, and keeps the queue clear card ready for the
-moment the last exception is resolved. The balance, unmatched count, cleared
-count and progress bar all derive from the same records as the table.
+- **Light only.** No theme toggle, no dark mode. Warm paper canvas (`#f3f0e9`), `#fffdf9` panels, hairline borders, one ink colour. Serif for human sentences, mono/tabular numerals for every figure.
+- **Status colour only** for the three ledger states: Matched (green), Needs review (amber), Duplicate (rust).
+- **Motion only confirms actions**: SpringCheck row clearing, Motion card/row collapse, Animate UI toast with Undo, Magic UI BorderBeam on the Needs review card while exceptions remain. `prefers-reduced-motion` hides the beam and snaps counters, collapse and transitions.
+- No gradients beyond the pale ink wash under the chart line, no glow, glass, emoji, animated backgrounds or invented figures. Every number is derived from `app/src/data.js`.
 
-The creative direction is unchanged: numbers first, mint on ink, mono for money
-and references, serif for the one human sentence per screen. A second theme
-turns the ink into warm ledger paper without rebranding the product.
+## The close, and the maths
 
-## What it demonstrates
+- **1,207** payments in the sample close (`meta.totalPayments`). Matched = total − open exceptions, so no KPI can fall to 0 while payments exist.
+- **Initial state:** 3 exceptions — Ridgeway Studio INV-2036 ($3,410.00), Bell & Sons INV-2031 ($7,225.50), Pennant Group INV-2026 ($22,400.00) → **1,204 matched, 99.8%**. Ring is amber at 99.8% and turns green only at 100% (1,207 / 1,207).
+- **Values:** held $33,035.50; cleared $1,828,384.50; close value $1,861,420.00 = cleared + held. After every decision the cleared value, held value, match rate and cleared count re-derive from the same state.
+- **Balance $284,102.00** = sum of W1–W9 weekly nets = prior month $252,760.00 + net movement $31,342.00 (+12.4%).
+- **Runway 38 days** = floor($284,102.00 ÷ $7,476.10 daily outflow).
+- **Chart ranges** all reconcile: 9 weeks $284,102.00 / +$31,342.00; Quarter $758,400.00 / +$76,800.00; Year $2,864,000.00 / +$512,400.00. Sum of period-on-period changes = first-to-last movement, and the numbers table totals match.
+- **Headline sequence** follows the open exceptions: 3 → “Three payments need a second pair of eyes.” → 2 → 1 → 0 → “All payments matched. Ready to export.”
 
-- **One source of truth.** `app/src/data.js` holds nine payments, the summary figures and
-  three chart ranges. The hero counts, review queue, next-exception card, table,
-  chips, progress bar and activity log are rendered from it.
-- **Reconciliation that responds.** Mark a row matched (or click its status), use
-  the dialog on a queue item, or bulk-match a selection. Counts, progress, the
-  next card and the empty queue state update together. Every change can be undone
-  from the toast.
-- **A real ledger table.** Search across accounts, references, dates and amounts;
-  filter by status; sort every column with `aria-sort`; select visible rows;
-  export all visible rows or just the selection as CSV.
-- **A chart with a scale.** 9W / 6M / 1Y ranges, five y-axis labels, an authored
-  area/line path, hover and tap inspection, Arrow/Home/End keyboard inspection,
-  and a "View the numbers" table as the non-visual alternative.
-- **A theme that does not flash.** The pre-paint script in `app/layout.jsx` applies
-  the stored theme before the stylesheet paints. Dark is the default; light is a
-  warm paper deck; the choice is remembered in this browser.
-- **Restrained scroll motion.** Motion draws the chart line and area as the chart
-  scrolls into view, scrubs a mint rule across the summary, counts up the balance
-  and cleared figures, and slides ledger rows in with a short stagger. Reduced
-  motion shows the final values and full chart immediately.
-- **A sample that behaves like a sample.** Native `<dialog>` for the matching
-  decision, a polite toast with undo, a live activity trail, local-only
-  persistence and a reset control. No network calls, no fake server.
-- **An honest accessibility pass.** 40px primary/icon/search controls; 28–30px
-  compact controls; visible focus; a skip link; labelled progress, dialog and
-  chart; a mobile drawer that is inert when closed; reduced-motion handling;
-  print styles that remove the interactive chrome.
+## What you can do
 
-## Brand kit
+- **Exceptions queue.** Ridgeway Studio: Accept difference, Request corrected invoice, Escalate. Bell & Sons: Match manually (dialog with three Bell & Sons invoice references; confirm stays disabled until one is chosen), Request reference. Pennant Group: Mark duplicate (always opens a confirm dialog; linked to Alder & Finch INV-2024), Keep both (requires a written reason). On phones each card is a `SwipeRow`: swipe left to reveal up to two rail actions; a full swipe commits only immediate, reversible decisions (Accept difference, Mark matched) and never duplicates or dialog actions. A clearing row with SpringCheck and progress confirms the decision while Motion collapses the card. Every decision shows a toast with **Undo** for ten seconds and appends a time-stamped, newest-first activity entry with its own Undo where it applies.
+- **Payments table** (TanStack Table). Nine sample rows of the 1,207-payment close. Sort by Payer, Invoice, Date or Amount; search across payer, invoice and meta; filter with All / Matched / Needs review / Duplicate tabs; select rows (or all filtered) and apply a bulk status; open the status dialog per row (RadioGroup, destructive duplicate confirmation); click a row or press Enter to open the payment drawer with invoice details, flag reason, remittance advice, match history, decision history and a related-duplicate link. Duplicate pair badges appear on both linked rows until one side is resolved. Sticky header inside the table viewport; “9 of 9 payments” count; empty state with a clear-filters button. Below 1024px the Invoice and Date columns fold into the payer meta line; below 640px Actions folds into the row/drawer.
+- **Net movement chart.** shadcn Chart + Recharts area with Animate UI Tabs (9 weeks / Quarter / Year), a Switch for the numbers table, scrub buttons for every period, tooltip with net and vs-previous change, a readout line and a printed maths sentence.
+- **Export checklist** (`#export`): 1 Clear exceptions → 2 Review totals (“I have reviewed the totals” switch) → 3 Export ledger (enabled only when no exceptions remain; downloads `northwind-ledger-sample-close-2026-11-06.csv`) → 4 Done. CSV columns: Payer, Invoice, Date, Amount (USD), Status, Decision, Decision time, Decision note, Related invoice — matching the current table state. Export can be repeated if state changes.
+- **Settings.** Browser-storage status and Reset sample data (confirm dialog clears overrides, activity, checklist steps and export state).
+- **Navigation.** shadcn sidebar at tablet/desktop that collapses to a 52px icon rail; phone bottom nav (Ledger, Exceptions with count, Payments, Activity, Export, Settings); sticky header with “Jump to… ⌘K” command palette (clear exception, jump to invoice, export ledger, go to export checklist, go to activity, reset sample data; ⌘/Ctrl+K opens, arrows + Enter run, Escape closes).
+- **Persistence.** `localStorage["northwind-ledger-v2"]` stores overrides, activity (max 60), `totalsReviewed` and `exported`. Reloading keeps decisions and checklist progress; Reset sample data restores the initial state.
 
-| Item | Value |
+## Installed components and libraries → where used
+
+| Installed | Where used |
 | --- | --- |
-| Name | Northwind Ledger |
-| One-liner | Reconciliation that closes the books on Friday, not Monday. |
-| Audience | Bookkeeping teams of 2–15 people handling 200–2,000 payments a month. |
-| Tone | Plain, precise, slightly dry. Numbers are the voice. |
-| Accent | Mint `#6EE7B7` on ink `#0C121C`; light deck uses deep verdigris on paper |
-| Type | System sans for UI, serif for display, monospace for money and references |
-| Radius | 12px panels, 9px controls, 999px pills |
+| **shadcn/ui** `dashboard-01` shell + table primitives | `components/ui/sidebar.jsx` (+ `sheet`, `tooltip`, `input`, `separator`, `skeleton`, `button`) → sidebar, site header, app shell; `ui/chart.jsx` (Recharts wrapper) → net movement chart; `button`, `checkbox`, `command`, `select`, `skeleton`, `badge` → table toolbar, bulk status, loading skeleton, status badges, dialogs; `ui/dialog.jsx` → command palette. |
+| **TanStack Table v8** (`@tanstack/react-table`) | `components/data-table.jsx`: sorting, global search, status column filter, row selection. Table auto-reset is disabled (`autoResetAll`, `autoResetPageIndex`, `autoResetExpanded: false`) to avoid a render loop on trusted clicks. |
+| **Recharts 3** | `components/chart-area-interactive.jsx` through shadcn Chart: area, axes, grid, tooltip. |
+| **Motion** (`motion/react`) | `MotionConfig` + `useReducedMotion` in `NorthwindApp.jsx`; card/clearing-row collapse in `ExceptionsPanel.jsx`; row entrance/status animation and layout in `data-table.jsx`; range panel transition in `chart-area-interactive.jsx`; `SwipeRow.jsx` drag/settle; `SpringCheck.jsx`; Magic UI `animated-list.jsx` activity rows and `border-beam.jsx` beam (CSS keyframes on four edge segments driven by Motion values). |
+| **Animate UI primitives** (`@animate-ui/react`) | `radix-ui/tabs` → chart range tabs and table status tabs; `radix-ui/radio-group` → manual-match and status dialogs; `radix-ui/switch` → “I have reviewed the totals” and “Show numbers table”; `radix-ui/progress` → exception progress; `radix-ui/tooltip` → InfoTip and provider; `radix-ui/dialog` → `LedgerDialog` and command palette; `radix-ui/drawer` → `PaymentDrawer`; `base-ui/toast` → `ToastHost` (Undo, 10 s timeout). |
+| **React Bits Counter** | `components/Counter.jsx` wrapped by `components/ledger/CounterValue.jsx`: hero matched count and match-rate copy, four KPI cards, cleared count, chart totals and movement. `intro={false}` keeps the true figure in the static HTML; reduced motion snaps. |
+| **Magic UI AnimatedCircularProgressBar** | `components/ui/animated-circular-progress-bar.jsx` → `LedgerHero.jsx` match-rate ring (amber until 100%, green at 100%). |
+| **Magic UI BorderBeam** | `components/ui/border-beam.jsx` → `section-cards.jsx`, Needs review card only, only while exceptions remain. |
+| **Magic UI AnimatedList** | `components/ui/animated-list.jsx` → `ActivityPanel.jsx` activity log (all entries stay rendered, newest first, new rows spring in). |
+| **Local motion components** | `components/SpringCheck.jsx` and `components/SwipeRow.jsx` → `ExceptionsPanel.jsx` (clearing row, phone swipe rail); `components/Stepper.jsx` → `ExportPanel.jsx` close checklist. |
+| **cmdk** | `components/ui/command.jsx` → `CommandPalette.jsx` and the table search input. |
+| **Icons** | `lucide-react` across the app; `@hugeicons/react` + `@hugeicons/core-free-icons` in `SpringCheck.jsx`, `SwipeRow.jsx`, `Stepper.jsx`. |
+| **Installed, not imported by the app** | `components/ActivityRibbon.jsx` and root `components/AnimatedList.jsx` (unused copies), `ui/number-ticker.jsx` (Magic UI NumberTicker; Counter is the one counter system), `ui/animated-tooltip.jsx`, `ui/timeline.jsx`, `ui/motion-button.jsx`, `ui/sonner.jsx`, `ui/drawer.jsx`, `ui/tabs.jsx`, `ui/progress.jsx`, `ui/avatar.jsx`, `ui/breadcrumb.jsx`, `ui/card.jsx`, `ui/dropdown-menu.jsx`, `ui/label.jsx`, `ui/table.jsx`, `ui/toggle.jsx`, `ui/toggle-group.jsx`; npm packages `sonner`, `vaul`, `next-themes`, `zod`, `@dnd-kit/*`, `@tabler/icons-react`. |
 
-## Screen inventory
+**Chart choice:** shadcn Chart with Recharts was chosen over ActivityRibbon because it stays legible at 390px, allows exact hairline axes and a pale ink wash, and exposes tooltips, scrub points and a numbers table without decoration. ActivityRibbon remains installed but unused.
 
-1. **Sidebar + top bar** — workspace navigation, search, theme switch, sample avatar.
-2. **Reconciliation hero** — the sentence that says what needs doing, a live
-   progress meter, and the next exception with its invoice/payment/difference.
-3. **Ruled summary** — balance, unmatched, cleared, runway. No card grid.
-4. **Net movement** — period tabs, an SVG chart with a visible y-scale and an
-   inspectable readout, plus a numbers table.
-5. **Needs review** — the queue, with the actual reason and a direct review action.
-6. **Ledger** — status filters, sortable columns, row selection, bulk match,
-   CSV export, empty and filtered states.
-7. **Activity** — the last few decisions, stored in this browser only.
-8. **Dialog + toast** — a matching decision with the evidence, and an undo path.
+## Truth without JavaScript, and accessibility
 
-## Sample data
+- The static export pre-renders the true sample state: headline, ring (`aria-label="1,204 of 1,207 payments matched, 99.8%"`), all KPI figures, nine table rows, statuses, locked export (`Export ledger (3 remaining)`) and chart maths. A `<noscript>` note explains that JavaScript is off and that decisions, undo and CSV export need it.
+- Counter renders a screen-reader value beside the visual digit strips, which are `aria-hidden`.
+- Dialogs, drawer, command palette and mobile sheet close on Escape; icon buttons have labels; InfoTips are labelled buttons; rows are keyboard-focusable (Enter opens the drawer); switches, tabs and radio groups use their library semantics.
+- `viewport.colorScheme = "light"`, reduced-motion styles, and a print stylesheet that drops navigation and chrome.
 
-- Balance **$284,102**, **+12.4%** month on month.
-- **1,207** payments in the close, **1,204** cleared, **3** unmatched, **38** days runway.
-- Nine recent payments: six matched, three exceptions.
-- Exceptions: Ridgeway Studio (amount differs by **$12.00**), Bell & Sons (no
-  matching reference), Pennant Group (duplicate of INV-2024 suspected).
-- Chart totals: 9 weeks **$284,102** (+$31,342), 6 months **$1,420,880**
-  (+$214,900), 12 months **$2,864,000** (+$512,400).
-- Snapshot ends **Tuesday, 3 November 2026, 09:41**. The page date is deliberately
-  fixed; this is a sample, not a live ledger.
+## Files
 
-## Make it yours
-
-Edit `app/src/data.js` first. Amounts are integer cents, dates are ISO calendar dates,
-and each payment has `expected` (the invoice total, or `null` when it is missing), a
-`status` of `matched` or `review`, a short `reason` and a `note` used in the dialog.
-The three `ranges` hold 0–1 values, labels, net figures and five y-tick labels; keep
-the array lengths aligned.
-
-Then update the invented brand, copy, title/description/canonical URL and favicon in
-`app/layout.jsx`, and the palette in `app/src/styles.css`. If you replace the data
-with a real feed, render it on the server and keep the same status vocabulary. The
-CSV export and localStorage are conveniences for a sample, not an audit trail.
-
-## Checks
-
-Runtime checks (zero dependencies):
-
-```sh
-node check.mjs
-```
-
-`check.mjs` verifies the Next.js source layout, Tailwind/shadcn wiring, the ledger
-shape and totals, colour contrast in both token decks (4.5:1 text, 3:1 control
-borders), target sizes, motion hooks, the README's claims, the dev-only QA boundary
-and the exported GitHub Pages files. It is a guardrail, not a substitute for a
-validator or a browser pass.
-
-Browser QA (dev-only):
-
-```sh
-npm install
-npx playwright install chromium
-npm test
-npm run test:a11y
-```
-
-`npm test` starts a Python static server from the parent `templates/` folder on
-port 4173 and runs the desktop and mobile projects at `/northwind-ledger/`. The
-interaction suite covers the queue, undo, persistence, search, filtering, bulk
-matching, the native dialog, chart tabs and keyboard inspection, CSV download,
-theme persistence, the inert mobile drawer and the absence of console errors or
-external requests. The axe suite scans both themes and the open matching dialog
-against WCAG A/AA. In a Linux CI container, use `npx playwright install --with-deps
-chromium` once instead of the plain install.
-
-Playwright and axe are dev-only. The deployed page does not load them.
-
-## Limits
-
-- No authentication, routing, server or database. Statuses and the activity trail
-  live in this browser's `localStorage`; **Reset sample data** clears them.
-- The CSV is generated in the browser with a Blob download, so it behaves differently
-  in browsers that block downloads.
-- The chart is illustrative, not a financial report; the y-tick labels and totals
-  are authored sample values.
-- This folder is published as its own GitHub Pages site. On `*.github.io`, the
-  "All samples" link is removed because the gallery is not part of this repo; the
-  local copy keeps it.
-- The accessibility work here is a considered pass, not a certification. Test with
-  real assistive technology before presenting it as production-ready.
-- The Next.js static export needs inline hydration scripts, so the old strict CSP
-  meta tag is not included.
+- `app/`: `layout.jsx` (metadata, noscript note, light colour scheme), `page.jsx`, `src/NorthwindApp.jsx` (state, actions, persistence, providers), `src/data.js` (the only file to edit for sample data), `src/lib/ledger.js` (derive state, ranges, headlines, CSV, storage), `src/lib/format.js`, `src/styles.css`.
+- `components/`: `data-table.jsx`, `chart-area-interactive.jsx`, `section-cards.jsx`, `site-header.jsx`, `app-sidebar.jsx`, `ledger/` (hero, exceptions, export, activity, settings, drawer, dialogs, command palette, toast host, info tip, status badge, counter value), `ui/` (shadcn + Magic UI + Aceternity wrappers), and the local motion components (`Counter.jsx`, `SpringCheck.jsx`, `SwipeRow.jsx`, `Stepper.jsx`, unused `ActivityRibbon.jsx`, `AnimatedList.jsx`).
+- `hooks/`, `lib/`: `useIsMobile`, `cn`.
+- `check.mjs`, `tests/` (`northwind.spec.js`, `a11y.spec.js`, `motion.spec.js`), `playwright.config.js`, `scripts/publish.mjs`, `next.config.mjs`, `postcss.config.mjs`, `components.json`, `jsconfig.json`, `package.json`, `package-lock.json`.
