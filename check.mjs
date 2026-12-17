@@ -1,27 +1,29 @@
 #!/usr/bin/env node
-/* Northwind Ledger — zero-dependency checks.
+/* Northwind Ledger — zero-dependency checks for the Next.js sample.
  *
  * Run from this folder:  node check.mjs
  *
- * This is a guardrail, not a validator replacement. It checks the things that
- * are easy to break while editing a static sample: the IDs shared between the
- * HTML and JS, local asset paths, inline script/style (the CSP forbids both),
- * ledger shape, colour contrast, target sizes and external requests.
+ * This is a guardrail, not a validator replacement. It checks the ledger
+ * shape, colour contrast, target sizes, source wiring, motion hooks, the
+ * dev-only QA boundary and the exported GitHub Pages output.
  */
 
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const read = (file) => readFileSync(join(root, file), "utf8");
+const exists = (file) => existsSync(join(root, file));
 
-const html = read("index.html");
-const css = read("styles.css");
-const js = read("main.js");
-const ledgerSource = read("ledger.js");
-const boot = read("theme-boot.js");
+const css = read("app/src/styles.css");
+const dataSource = read("app/src/data.js");
+const appSource = read("app/src/NorthwindApp.jsx");
+const layoutSource = read("app/layout.jsx");
+const chartSource = read("app/src/components/ChartPanel.jsx");
+const summarySource = read("app/src/components/Summary.jsx");
+const ledgerSource = read("app/src/components/LedgerPanel.jsx");
 const readme = read("README.md");
 const pkg = JSON.parse(read("package.json"));
 const gitignore = read(".gitignore");
@@ -82,109 +84,52 @@ function contrast(a, b) {
   return (Math.max(one, two) + 0.05) / (Math.min(one, two) + 0.05);
 }
 
-/* ---------- Markup ---------- */
+/* ---------- Source layout ---------- */
 
-group("Markup and document");
+group("Next.js source layout");
 
-const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map((match) => match[1]);
-const idSet = new Set(ids);
-const duplicateIds = ids.filter((id, index) => ids.indexOf(id) !== index);
+[
+  "app/layout.jsx",
+  "app/page.jsx",
+  "app/icon.svg",
+  "app/src/NorthwindApp.jsx",
+  "app/src/data.js",
+  "app/src/styles.css",
+  "components/ui/button.jsx",
+  "components/ui/input.jsx",
+  "components/motion/count-up.jsx",
+  "components/motion/scrub-progress.jsx",
+  "next.config.mjs",
+  "postcss.config.mjs",
+  "components.json",
+  "jsconfig.json",
+  "scripts/publish.mjs"
+].forEach((file) => check(file + " exists", exists(file)));
 
-check("has one <h1>", (html.match(/<h1\b/g) || []).length === 1);
-check("has a main landmark", (html.match(/<main\b/g) || []).length === 1);
-check("has a skip link to #main", /class="skip"\s+href="#main"/.test(html));
-check("language is set", /<html\b[^>]*\blang="[^"]+"/i.test(html));
-check("title is present", /<title>[^<]+<\/title>/i.test(html));
-check("description is present", /<meta\s+name="description"\s+content="[^"]+"/i.test(html));
-check("canonical is present", /<link\s+rel="canonical"\s+href="[^"]+"/i.test(html));
-check("theme colour is present", /<meta\s+name="theme-color"\s+id="themeColor"/i.test(html));
-check("IDs are unique", duplicateIds.length === 0, duplicateIds.join(", "));
-check("all IDs are used by the page or a control", ids.length > 20);
-check("no inline style attributes", !/\sstyle\s*=/i.test(html));
-check("no positive tabindex", !/\btabindex="[1-9]/.test(html));
-check("no target=_blank without review", !/target="_blank"/i.test(html));
-
-const headingLevels = [...html.matchAll(/<h([1-6])\b/gi)].map((match) => Number(match[1]));
-let previousLevel = 0;
-let headingSkip = null;
-headingLevels.forEach((level) => {
-  if (!headingSkip && level > previousLevel + 1) headingSkip = "h" + previousLevel + " to h" + level;
-  previousLevel = level;
-});
-check("heading levels do not skip", !headingSkip, headingSkip || "");
-
-const idReferenceAttributes = ["aria-labelledby", "aria-describedby", "aria-controls"];
-idReferenceAttributes.forEach((attribute) => {
-  const re = new RegExp(attribute + '="([^"]+)"', "g");
-  let match;
-  while ((match = re.exec(html))) {
-    match[1].split(/\s+/).filter(Boolean).forEach((reference) => {
-      check(attribute + " references #" + reference, idSet.has(reference));
-    });
-  }
-});
-
-[...html.matchAll(/href="#([^"]+)"/g)].forEach((match) => {
-  check("in-page link #" + match[1] + " has a target", idSet.has(match[1]));
-});
-
-const jsIds = [...js.matchAll(/(?<!\$)\$\("([^"]+)"\)/g)].map((match) => match[1]);
-[...new Set(jsIds)].forEach((id) => {
-  check("JS ID " + id + " exists in the HTML", idSet.has(id));
-});
-
-const buttons = [...html.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g)];
-buttons.forEach((match, index) => {
-  const attrs = match[1];
-  const name = match[2].replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
-  check("button " + (index + 1) + " has a type", /\btype="(button|submit|reset)"/.test(attrs));
-  check("button " + (index + 1) + " has a name", name.length > 0 || /aria-label="[^"]+"/.test(attrs));
-});
-
-const inputs = [...html.matchAll(/<input\b([^>]*)>/g)];
-inputs.forEach((match, index) => {
-  check("input " + (index + 1) + " is labelled", /aria-label="[^"]+"/.test(match[1]));
-});
-
-check("progress is labelled and bounded", /<progress\b[^>]*aria-labelledby="[^"]+"[^>]*>/.test(html) && /max="100"/.test(html));
-check("sort headers use valid aria-sort", [...html.matchAll(/aria-sort="([^"]+)"/g)].every((match) => ["none", "ascending", "descending"].includes(match[1])));
-check("dialog has a form and a label", /<dialog\b[^>]*aria-labelledby="[^"]+"/.test(html) && /<form\s+method="dialog"/.test(html));
-check("no inline event handlers", !/\son[a-z]+\s*=/i.test(html));
-check("CSP is present and has no unsafe-inline", /Content-Security-Policy/.test(html) && !/unsafe-inline|unsafe-eval/.test(html));
-check("CSP forbids remote connections", /connect-src 'none'/.test(html));
-check("favicon data URI has encoded spaces", (() => {
-  const match = html.match(/rel="icon"\s+href="(data:[^"]+)"/);
-  return Boolean(match) && !match[1].includes(" ");
-})());
-
-const localAssets = [...html.matchAll(/<(?:script|link)\b[^>]*(?:src|href)="([^"]+)"/g)]
-  .map((match) => match[1])
-  .filter((href) => !/^(https?:|data:|#)/.test(href));
-localAssets.forEach((href) => {
-  check("local asset " + href, read(href).length > 0);
-});
-
-const externalRefs = [...html.matchAll(/(?:src|href)="(https?:[^"]+)"/g)].map((match) => match[1]);
-check(
-  "external URLs are only the canonical/OG URLs",
-  externalRefs.every((url) => url.startsWith("https://jayod-studios.github.io/northwind-ledger/")),
-  externalRefs.join(", ")
-);
-
-const inlineScripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
-inlineScripts.forEach((match) => {
-  check("every script has a src (CSP)", /\bsrc="/.test(match[1]), match[2].trim().slice(0, 40));
-});
+check("Next.js static export is configured", /output:\s*"export"/.test(read("next.config.mjs")));
+check("GitHub Pages base path is configured", /basePath:\s*"\/northwind-ledger"/.test(read("next.config.mjs")));
+check("trailing slashes are enabled", /trailingSlash:\s*true/.test(read("next.config.mjs")));
+check("images are unoptimized for static export", /unoptimized:\s*true/.test(read("next.config.mjs")));
+check("Tailwind PostCSS plugin is configured", /@tailwindcss\/postcss/.test(read("postcss.config.mjs")));
+check("Tailwind 4 is imported", /@import "tailwindcss"/.test(css));
+check("shadcn/ui config points at the stylesheet", /"css":\s*"app\/src\/styles\.css"/.test(read("components.json")));
+check("shadcn/ui Button is used", /@\/components\/ui\/button/.test(read("app/src/components/Topbar.jsx")));
+check("shadcn/ui Input is used", /@\/components\/ui\/input/.test(read("app/src/components/Topbar.jsx")));
+check("publish script copies the Next export", /out/.test(read("scripts/publish.mjs")) && /_next/.test(read("scripts/publish.mjs")));
 
 /* ---------- Data ---------- */
 
 group("Ledger data");
 
-const sandbox = { window: {} };
-vm.runInNewContext(ledgerSource, sandbox, { timeout: 1000 });
-const NW = sandbox.window.NORTHWIND;
+const sandbox = {};
+vm.runInNewContext(
+  dataSource.replace("export const DATA =", "globalThis.DATA ="),
+  sandbox,
+  { timeout: 1000 }
+);
+const NW = sandbox.DATA;
 
-check("NORTHWIND is defined", Boolean(NW));
+check("DATA is defined", Boolean(NW));
 if (NW) {
   check("nine recent payments", NW.payments.length === 9);
   check("six matched", NW.payments.filter((payment) => payment.status === "matched").length === 6);
@@ -217,7 +162,7 @@ if (NW) {
 
 group("Styles, targets and contrast");
 
-const darkBlock = blockFor(":root");
+const darkBlock = blockFor(":root {\n  --bg:");
 const lightBlock = blockFor(':root[data-theme="light"]');
 const dark = tokensIn(darkBlock);
 const light = tokensIn(lightBlock);
@@ -228,8 +173,9 @@ check("color-scheme is declared in both decks", (css.match(/color-scheme:/g) || 
 check("reduced-motion block exists", /prefers-reduced-motion:\s*reduce/.test(css));
 check("print styles exist", /@media print/.test(css));
 check("focus-visible styles exist", /:focus-visible/.test(css));
-check("no @imports", !/@import/i.test(css));
+check("only Tailwind imports are allowed", (css.match(/@import/g) || []).length === 2 && /@import "tw-animate-css"/.test(css));
 check("no remote CSS assets", !/url\(\s*['"]?https?:/i.test(css));
+check("summary scrub styles exist", /\.summary-scrub/.test(css));
 
 check("primary buttons are 40px tall", /\.btn\s*\{[^}]*min-height:\s*40px/.test(css));
 check("icon buttons are 40px square", /\.icon-btn\s*\{[^}]*width:\s*40px[^}]*height:\s*40px/.test(css));
@@ -255,7 +201,7 @@ const textPairs = [
   ["warn", "panel"],
   ["warn", "panel-2"],
   ["mint-ink", "mint"],
-  ["avatar-ink", "avatar-a"],
+  ["avatar-ink", "avatar-a"]
 ];
 
 ["dark", "light"].forEach((themeName) => {
@@ -287,25 +233,30 @@ const textPairs = [
   });
 });
 
-/* ---------- JS and README ---------- */
+/* ---------- Behaviour and motion ---------- */
 
-group("Behaviour and notes");
+group("Behaviour and motion");
 
-check("state is persisted locally", /localStorage/.test(js) && /northwind-ledger-v1/.test(js));
-check("theme is applied before paint", /data-theme/.test(boot) && /matchMedia/.test(boot));
-check("native dialog is used", /showModal\(\)/.test(js));
-check("sorting updates aria-sort", /aria-sort/.test(js));
-check("filters use aria-pressed", /aria-pressed/.test(js));
-check("CSV export is implemented", /text\/csv/.test(js) && /createObjectURL/.test(js));
-check("undo is available", /Undo/.test(js) && /undoChanges/.test(js));
-check("reduced motion is respected in JS", /prefers-reduced-motion/.test(js) && /isReduced/.test(js));
-check("no fetch or XHR", !/\bfetch\s*\(|XMLHttpRequest|sendBeacon/.test(js));
-check("no remote URLs in JS", !/https?:\/\/(?!www\.w3\.org\/2000\/svg)/.test(js));
-check("no innerHTML writes", !/\.innerHTML\s*=/.test(js));
-check("gallery link is guarded on GitHub Pages", /github\.io/.test(js) && /back-gallery/.test(js));
+check("state is persisted locally", /localStorage/.test(appSource) && /northwind-ledger-v1/.test(read("app/src/lib/ledger.js")));
+check("theme is applied before paint", /data-theme/.test(layoutSource) && /matchMedia/.test(layoutSource));
+check("native dialog is used", /showModal\(\)/.test(appSource));
+check("sorting updates aria-sort", /aria-sort/.test(ledgerSource));
+check("filters use aria-pressed", /aria-pressed/.test(ledgerSource));
+check("CSV export is implemented", /text\/csv/.test(appSource) && /createObjectURL/.test(appSource));
+check("undo is available", /Undo/.test(appSource) && /undoChanges/.test(appSource));
+check("reduced motion is respected", /prefers-reduced-motion/.test(chartSource) && /useReducedMotion/.test(read("components/motion/scrub-progress.jsx")) && /useReducedMotion/.test(read("components/motion/count-up.jsx")));
+check("no fetch or XHR", !/\bfetch\s*\(|XMLHttpRequest|sendBeacon/.test(appSource));
+check("no remote URLs in app source", !/https?:\/\/(?!www\.w3\.org\/2000\/svg)/.test(appSource));
+check("no innerHTML writes", !/\.innerHTML\s*=/.test(appSource));
+check("gallery link is guarded on GitHub Pages", /github\.io/.test(appSource) && /back-gallery/.test(appSource));
+check("scroll-linked chart draw is implemented", /useScroll/.test(chartSource) && /useTransform/.test(chartSource) && /pathLength/.test(chartSource));
+check("chart area clip reveal is implemented", /clipPath/.test(chartSource) && /chartRevealClip/.test(chartSource));
+check("summary scrub is implemented", /ScrubProgress/.test(summarySource) && /useScroll/.test(read("components/motion/scrub-progress.jsx")));
+check("count-up metrics are implemented", /CountUp/.test(summarySource) && /animate\(/.test(read("components/motion/count-up.jsx")));
+check("ledger rows use scroll reveal", /motion\.tr/.test(ledgerSource) && /whileInView/.test(ledgerSource));
 
-check("README names the data source", /ledger\.js/.test(readme));
-check("README names the theme boot script", /theme-boot\.js/.test(readme));
+check("README names the data source", /app\/src\/data\.js/.test(readme));
+check("README names the layout", /app\/layout\.jsx/.test(readme));
 check("README names the checker", /check\.mjs/.test(readme));
 check("README does not claim 44px-ish targets", !/44px-ish/i.test(readme));
 
@@ -313,7 +264,9 @@ check("README does not claim 44px-ish targets", !/44px-ish/i.test(readme));
 
 group("Dev-only QA");
 
-check("runtime dependencies stay empty", Object.keys(pkg.dependencies || {}).length === 0);
+check("Next.js is a runtime dependency", Boolean(pkg.dependencies && pkg.dependencies.next));
+check("React 19 is a runtime dependency", Boolean(pkg.dependencies && /^19\./.test(pkg.dependencies.react || "")));
+check("Tailwind 4 is a dev dependency", Boolean(pkg.devDependencies && /4\./.test(pkg.devDependencies.tailwindcss || "")));
 check("Playwright is a dev dependency", Boolean(pkg.devDependencies && pkg.devDependencies["@playwright/test"]));
 check("axe-core is a dev dependency", Boolean(pkg.devDependencies && pkg.devDependencies["@axe-core/playwright"]));
 check("test scripts exist", Boolean(pkg.scripts && pkg.scripts.test && pkg.scripts["test:a11y"]));
@@ -322,6 +275,19 @@ check("Playwright starts the static server", /webServer/.test(playwrightConfig) 
 check("Playwright covers desktop and mobile", /name: "desktop"/.test(playwrightConfig) && /name: "mobile"/.test(playwrightConfig));
 check("interaction tests are present", read("tests/northwind.spec.js").includes("mobile drawer"));
 check("axe tests are present", read("tests/a11y.spec.js").includes("WCAG A/AA"));
+
+/* ---------- Export ---------- */
+
+group("GitHub Pages export");
+
+check("root index.html exists", exists("index.html"));
+check("root _next directory exists", exists("_next"));
+check("root icon.svg exists", exists("icon.svg"));
+if (exists("index.html")) {
+  const html = read("index.html");
+  check("export references the base path", html.includes("/northwind-ledger/_next/"));
+  check("export has the page title", /<title>Northwind Ledger/.test(html));
+}
 
 /* ---------- Result ---------- */
 

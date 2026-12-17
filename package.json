@@ -2,15 +2,32 @@
   "name": "northwind-ledger-sample",
   "version": "1.0.0",
   "private": true,
-  "description": "Dev-only browser QA for the self-contained Northwind Ledger portfolio sample.",
+  "description": "Northwind Ledger portfolio sample: Next.js 16 + React 19 + Tailwind CSS 4 + shadcn/ui.",
   "scripts": {
+    "dev": "next dev",
+    "build": "next build && node scripts/publish.mjs",
+    "check": "node check.mjs",
     "test": "playwright test",
     "test:a11y": "playwright test tests/a11y.spec.js",
     "test:ui": "playwright test --ui",
     "test:headed": "playwright test --headed"
   },
+  "dependencies": {
+    "@radix-ui/react-slot": "^1.5.3",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "motion": "^15.0.3",
+    "next": "16.5.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tailwind-merge": "^3.7.3"
+  },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.0",
-    "@playwright/test": "^1.65.0"
+    "@playwright/test": "^1.66.0",
+    "@tailwindcss/postcss": "^4.3.5",
+    "postcss": "^8.5.35",
+    "tailwindcss": "^4.3.5",
+    "tw-animate-css": "^1.5.0"
   }
 }

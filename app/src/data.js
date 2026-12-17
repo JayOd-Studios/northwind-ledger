@@ -7,7 +7,7 @@
  * this browser only.
  */
 
-window.NORTHWIND = {
+export const DATA = {
   meta: {
     name: "Northwind Ledger",
     asOf: "2026-11-03T09:41:00",

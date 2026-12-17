@@ -18,7 +18,7 @@ async function scan(page) {
 }
 
 test("has no WCAG A/AA violations in either theme", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("./");
   await expect(page.locator("#reconTitle")).toBeVisible();
 
   const dark = await scan(page);
@@ -31,7 +31,7 @@ test("has no WCAG A/AA violations in either theme", async ({ page }) => {
 });
 
 test("has no WCAG A/AA violations with the matching dialog open", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("./");
   await page.locator("#reviewList .review-open").first().click();
   await expect(page.locator("#matchDialog")).toHaveJSProperty("open", true);
 

@@ -1,0 +1,28 @@
+1:"$Sreact.fragment"
+2:"/northwind-ledger/_next/static/chunks/11o_egfsjtzuz.js"
+3:I[79520,["$2"],""]
+4:I[39756,["$2"],"default"]
+5:I[37457,["$2"],"default"]
+a:"/northwind-ledger/_next/static/chunks/0ppsk06h02qda.js"
+b:"/northwind-ledger/_next/static/chunks/20tl5g-ej68lg.js"
+c:"/northwind-ledger/_next/static/chunks/3gkjmwr5nxmnn.js"
+d:I[50202,["$2","$a","$b","$c"],"default"]
+e:I[97367,["$2"],"OutletBoundary"]
+f:"$Sreact.suspense"
+12:"ViewportBoundary"
+13:I[97367,["$2"],"$12"]
+14:"MetadataBoundary"
+15:I[97367,["$2"],"$14"]
+16:I[27201,["$2"],"IconMark"]
+:HL["/northwind-ledger/_next/static/chunks/0ehsdqsx925cr.css","style"]
+6:["$","p",null,{"className":"empty","children":"This sample draws its ledger with JavaScript. Enable it to use the table."}]
+8:X
+9:[["children",{"s":"__PAGE__","h":160,"d":{"r":["$","$1","c",{"children":[["$","$Ld",null,{}],[["$","script","script-0",{"src":"/northwind-ledger/_next/static/chunks/0ppsk06h02qda.js","async":true}],["$","script","script-1",{"src":"/northwind-ledger/_next/static/chunks/20tl5g-ej68lg.js","async":true}],["$","script","script-2",{"src":"/northwind-ledger/_next/static/chunks/3gkjmwr5nxmnn.js","async":true}]],["$","$Le",null,{"children":["$","$f",null,{"name":"Next.MetadataOutlet","children":"$@10"}]}]]}],"p":"$@11","v":null,"s":"$8"}}]]
+0:{"t":{"t":{"s":"","h":80,"d":{"r":["$","$1","c",{"children":[[["$","link","0",{"rel":"stylesheet","href":"/northwind-ledger/_next/static/chunks/0ehsdqsx925cr.css","precedence":"next"}],["$","script","script-0",{"src":"/northwind-ledger/_next/static/chunks/11o_egfsjtzuz.js","async":true}]],["$","html",null,{"lang":"en","data-theme":"dark","suppressHydrationWarning":true,"children":["$","body",null,{"children":[["$","$L3",null,{"id":"northwind-theme","strategy":"beforeInteractive","children":"(function () {\n  var theme = null;\n  try {\n    theme = window.localStorage.getItem(\"northwind-theme\");\n  } catch (error) {\n    theme = null;\n  }\n  if (theme !== \"light\" && theme !== \"dark\") {\n    theme = window.matchMedia && window.matchMedia(\"(prefers-color-scheme: light)\").matches ? \"light\" : \"dark\";\n  }\n  document.documentElement.setAttribute(\"data-theme\", theme);\n})();"}],["$","$L4",null,{"parallelRouterKey":"children","template":["$","$L5",null,{}],"notFound":[[["$","title",null,{"children":"404: This page could not be found."}],["$","div",null,{"style":{"fontFamily":"system-ui,\"Segoe UI\",Roboto,Helvetica,Arial,sans-serif,\"Apple Color Emoji\",\"Segoe UI Emoji\"","height":"100vh","textAlign":"center","display":"flex","flexDirection":"column","alignItems":"center","justifyContent":"center"},"children":["$","div",null,{"children":[["$","style",null,{"dangerouslySetInnerHTML":{"__html":"body{color:#000;background:#fff;margin:0}.next-error-h1{border-right:1px solid rgba(0,0,0,.3)}@media (prefers-color-scheme:dark){body{color:#fff;background:#000}.next-error-h1{border-right:1px solid rgba(255,255,255,.3)}}"}}],["$","h1",null,{"className":"next-error-h1","style":{"display":"inline-block","margin":"0 20px 0 0","padding":"0 23px 0 0","fontSize":24,"fontWeight":500,"verticalAlign":"top","lineHeight":"49px"},"children":404}],["$","div",null,{"style":{"display":"inline-block"},"children":["$","h2",null,{"style":{"fontSize":14,"fontWeight":400,"lineHeight":"49px","margin":0},"children":"This page could not be found."}]}]]}]}]],[]]}],["$","noscript",null,{"children":"$6"}]]}]}]]}],"p":"$@7","v":null,"s":"$8"},"c":"$Q9"},"h":{"r":["$","$1","h",{"children":[null,["$","$L13",null,{"children":[["$","meta","0",{"charSet":"utf-8"}],["$","meta","1",{"name":"viewport","content":"width=device-width, initial-scale=1"}],["$","meta","2",{"name":"theme-color","content":"#0c121c"}]]}],["$","$L15",null,{"children":[["$","div",null,{"hidden":true,"children":["$","$f",null,{"name":"Next.Metadata","children":[["$","title","0",{"children":"Northwind Ledger — sample reconciliation workspace"}],["$","meta","1",{"name":"description","content":"A sample fintech dashboard: reconcile payments, clear exceptions and export the ledger. Fictional product, built as a portfolio template by JayOd Studios."}],["$","link","2",{"rel":"canonical","href":"https://jayod-studios.github.io/northwind-ledger/"}],["$","meta","3",{"property":"og:title","content":"Northwind Ledger — sample reconciliation workspace"}],["$","meta","4",{"property":"og:description","content":"A sample fintech dashboard: reconcile payments, clear exceptions and export the ledger."}],["$","meta","5",{"property":"og:url","content":"https://jayod-studios.github.io/northwind-ledger/"}],["$","meta","6",{"property":"og:site_name","content":"Northwind Ledger"}],["$","meta","7",{"property":"og:type","content":"website"}],["$","meta","8",{"name":"twitter:card","content":"summary"}],["$","meta","9",{"name":"twitter:title","content":"Northwind Ledger — sample reconciliation workspace"}],["$","meta","10",{"name":"twitter:description","content":"A sample fintech dashboard: reconcile payments, clear exceptions and export the ledger."}],["$","link","11",{"rel":"icon","href":"/northwind-ledger/icon.svg?icon.2uacoy8eslmvo.svg","sizes":"any","type":"image/svg+xml"}],["$","$L16","12",{}]]}]}],null]}],null]}],"p":"$@17","v":null,"s":"$8"}},"u":"$@18","b":"5SYX2ZEIJj44dDzAtfcqP"}
+10:null
+8:300
+18:true
+8:C
+7:"$undefined"
+17:"$undefined"
+11:"$undefined"

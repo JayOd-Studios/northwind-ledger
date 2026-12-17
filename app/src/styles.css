@@ -1,9 +1,62 @@
 /* Northwind Ledger — sample reconciliation workspace.
  *
- * Two token decks, one layout. Dark is the default; theme-boot.js sets
+ * Two token decks, one layout. Dark is the default; the pre-paint script sets
  * data-theme before first paint. Raw colours live only in the token blocks.
  * No webfonts, no images, no CDN: the whole page is markup, CSS and SVG.
  */
+
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@theme inline {
+  --color-background: var(--shadcn-background);
+  --color-foreground: var(--shadcn-foreground);
+  --color-card: var(--shadcn-card);
+  --color-card-foreground: var(--shadcn-card-foreground);
+  --color-popover: var(--shadcn-popover);
+  --color-popover-foreground: var(--shadcn-popover-foreground);
+  --color-primary: var(--shadcn-primary);
+  --color-primary-foreground: var(--shadcn-primary-foreground);
+  --color-secondary: var(--shadcn-secondary);
+  --color-secondary-foreground: var(--shadcn-secondary-foreground);
+  --color-muted: var(--shadcn-muted);
+  --color-muted-foreground: var(--shadcn-muted-foreground);
+  --color-accent: var(--shadcn-accent);
+  --color-accent-foreground: var(--shadcn-accent-foreground);
+  --color-destructive: var(--shadcn-destructive);
+  --color-border: var(--shadcn-border);
+  --color-input: var(--shadcn-input);
+  --color-ring: var(--shadcn-ring);
+  --radius-sm: var(--shadcn-radius-sm);
+  --radius-md: var(--shadcn-radius-md);
+  --radius-lg: var(--shadcn-radius-lg);
+  --radius-xl: var(--shadcn-radius-xl);
+}
+
+:root {
+  --shadcn-radius-sm: 6px;
+  --shadcn-radius-md: 9px;
+  --shadcn-radius-lg: 12px;
+  --shadcn-radius-xl: 16px;
+  --shadcn-background: var(--bg);
+  --shadcn-foreground: var(--text);
+  --shadcn-card: var(--panel);
+  --shadcn-card-foreground: var(--text);
+  --shadcn-popover: var(--panel);
+  --shadcn-popover-foreground: var(--text);
+  --shadcn-primary: var(--mint);
+  --shadcn-primary-foreground: var(--mint-ink);
+  --shadcn-secondary: var(--panel-2);
+  --shadcn-secondary-foreground: var(--text);
+  --shadcn-muted: var(--panel-2);
+  --shadcn-muted-foreground: var(--muted);
+  --shadcn-accent: var(--panel-2);
+  --shadcn-accent-foreground: var(--text);
+  --shadcn-destructive: var(--danger);
+  --shadcn-border: var(--line);
+  --shadcn-input: var(--control-line);
+  --shadcn-ring: var(--mint);
+}
 
 /* ---------- Tokens ---------- */
 
@@ -585,12 +638,29 @@ main {
 /* ---------- Ruled summary ---------- */
 
 .summary {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(200px, 1.1fr) minmax(0, 2fr);
   gap: 0;
   padding: 18px 4px;
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
+}
+.summary-scrub {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.summary-scrub span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--mint);
+  transform-origin: left center;
 }
 .summary-lead {
   padding: 0 24px 0 4px;

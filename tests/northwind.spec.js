@@ -10,7 +10,7 @@ function collectErrors(page) {
 }
 
 async function open(page) {
-  await page.goto("/");
+  await page.goto("./");
   await expect(page.locator("#reconTitle")).toBeVisible();
 }
 

@@ -9,10 +9,11 @@ every figure is fictional.
 Fictional company. Do not present it as client work.
 
 - Sector: Fintech dashboard / internal tool
-- Runtime: static HTML, CSS and vanilla JavaScript. No runtime dependencies, build step, webfonts, CDN or tracking.
+- Runtime: Next.js 16.5.2 (App Router, static export) + React 19.3.1, Tailwind CSS 4.3.5 + shadcn/ui, Motion 15 for scroll-linked motion. No webfonts, CDN or tracking.
 - Dev-only QA: Playwright and axe-core. Neither is loaded by the deployed sample.
-- Run: `python3 -m http.server 3000` in this folder.
-- Files: `index.html`, `styles.css`, `ledger.js`, `main.js`, `theme-boot.js`, `check.mjs`, `package.json`, `package-lock.json`, `playwright.config.js`, `tests/`, `README.md`.
+- Run: `npm install` then `npm run dev` at <http://localhost:3000/northwind-ledger/>.
+- Build: `npm run build` exports to `out/`, then publishes the static files to this folder's root for GitHub Pages.
+- Files: `app/`, `components/`, `lib/`, `next.config.mjs`, `postcss.config.mjs`, `components.json`, `jsconfig.json`, `scripts/publish.mjs`, `check.mjs`, `package.json`, `package-lock.json`, `playwright.config.js`, `tests/`, `README.md`.
 
 ## The idea
 
@@ -29,7 +30,7 @@ turns the ink into warm ledger paper without rebranding the product.
 
 ## What it demonstrates
 
-- **One source of truth.** `ledger.js` holds nine payments, the summary figures and
+- **One source of truth.** `app/src/data.js` holds nine payments, the summary figures and
   three chart ranges. The hero counts, review queue, next-exception card, table,
   chips, progress bar and activity log are rendered from it.
 - **Reconciliation that responds.** Mark a row matched (or click its status), use
@@ -42,9 +43,13 @@ turns the ink into warm ledger paper without rebranding the product.
 - **A chart with a scale.** 9W / 6M / 1Y ranges, five y-axis labels, an authored
   area/line path, hover and tap inspection, Arrow/Home/End keyboard inspection,
   and a "View the numbers" table as the non-visual alternative.
-- **A theme that does not flash.** `theme-boot.js` applies the stored theme before
-  the stylesheet paints. Dark is the default; light is a warm paper deck; the
-  choice is remembered in this browser.
+- **A theme that does not flash.** The pre-paint script in `app/layout.jsx` applies
+  the stored theme before the stylesheet paints. Dark is the default; light is a
+  warm paper deck; the choice is remembered in this browser.
+- **Restrained scroll motion.** Motion draws the chart line and area as the chart
+  scrolls into view, scrubs a mint rule across the summary, counts up the balance
+  and cleared figures, and slides ledger rows in with a short stagger. Reduced
+  motion shows the final values and full chart immediately.
 - **A sample that behaves like a sample.** Native `<dialog>` for the matching
   decision, a polite toast with undo, a live activity trail, local-only
   persistence and a reset control. No network calls, no fake server.
@@ -93,16 +98,16 @@ turns the ink into warm ledger paper without rebranding the product.
 
 ## Make it yours
 
-Edit `ledger.js` first. Amounts are integer cents, dates are ISO calendar dates,
+Edit `app/src/data.js` first. Amounts are integer cents, dates are ISO calendar dates,
 and each payment has `expected` (the invoice total, or `null` when it is missing), a
 `status` of `matched` or `review`, a short `reason` and a `note` used in the dialog.
 The three `ranges` hold 0–1 values, labels, net figures and five y-tick labels; keep
 the array lengths aligned.
 
-Then update the invented brand, copy, title/description/canonical URL and favicon.
-If you replace the data with a real feed, render it on the server and keep the same
-status vocabulary. The CSV export and localStorage are conveniences for a sample,
-not an audit trail.
+Then update the invented brand, copy, title/description/canonical URL and favicon in
+`app/layout.jsx`, and the palette in `app/src/styles.css`. If you replace the data
+with a real feed, render it on the server and keep the same status vocabulary. The
+CSV export and localStorage are conveniences for a sample, not an audit trail.
 
 ## Checks
 
@@ -110,16 +115,13 @@ Runtime checks (zero dependencies):
 
 ```sh
 node check.mjs
-node --check ledger.js
-node --check theme-boot.js
-node --check main.js
 ```
 
-`check.mjs` verifies the IDs shared by `index.html` and `main.js`, local asset
-paths, the CSP and absence of inline script/style, the ledger shape and totals,
-colour contrast in both token decks (4.5:1 text, 3:1 control borders), target
-sizes, external requests, the README's claims and the dev-only QA boundary. It
-is a guardrail, not a substitute for a validator or a browser pass.
+`check.mjs` verifies the Next.js source layout, Tailwind/shadcn wiring, the ledger
+shape and totals, colour contrast in both token decks (4.5:1 text, 3:1 control
+borders), target sizes, motion hooks, the README's claims, the dev-only QA boundary
+and the exported GitHub Pages files. It is a guardrail, not a substitute for a
+validator or a browser pass.
 
 Browser QA (dev-only):
 
@@ -130,16 +132,16 @@ npm test
 npm run test:a11y
 ```
 
-`npm test` starts a Python static server on port 4173 and runs the desktop and
-mobile projects. The interaction suite covers the queue, undo, persistence,
-search, filtering, bulk matching, the native dialog, chart tabs and keyboard
-inspection, CSV download, theme persistence, the inert mobile drawer and the
-absence of console errors or external requests. The axe suite scans both themes
-and the open matching dialog against WCAG A/AA. In a Linux CI container, use
-`npx playwright install --with-deps chromium` once instead of the plain install.
+`npm test` starts a Python static server from the parent `templates/` folder on
+port 4173 and runs the desktop and mobile projects at `/northwind-ledger/`. The
+interaction suite covers the queue, undo, persistence, search, filtering, bulk
+matching, the native dialog, chart tabs and keyboard inspection, CSV download,
+theme persistence, the inert mobile drawer and the absence of console errors or
+external requests. The axe suite scans both themes and the open matching dialog
+against WCAG A/AA. In a Linux CI container, use `npx playwright install --with-deps
+chromium` once instead of the plain install.
 
-This package is intentionally dev-only. The deployed page does not load
-Playwright, axe or any other third-party code.
+Playwright and axe are dev-only. The deployed page does not load them.
 
 ## Limits
 
@@ -154,3 +156,5 @@ Playwright, axe or any other third-party code.
   local copy keeps it.
 - The accessibility work here is a considered pass, not a certification. Test with
   real assistive technology before presenting it as production-ready.
+- The Next.js static export needs inline hydration scripts, so the old strict CSP
+  meta tag is not included.
