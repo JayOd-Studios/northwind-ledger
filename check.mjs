@@ -280,6 +280,7 @@ check("axe tests are present", read("tests/a11y.spec.js").includes("WCAG A/AA"))
 
 group("GitHub Pages export");
 
+check(".nojekyll exists for GitHub Pages", exists(".nojekyll"));
 check("root index.html exists", exists("index.html"));
 check("root _next directory exists", exists("_next"));
 check("root icon.svg exists", exists("icon.svg"));
